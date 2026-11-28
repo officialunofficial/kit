@@ -521,7 +521,8 @@ fn push_inputs<'a>(
 }
 
 /// Fetch the remote and fast-forward the current branch; see
-/// [`transfer::pull_with_options`]. `tags` takes the remote's tags too.
+/// [`transfer::pull_with_options`]. `tags` takes the remote's tags too, and
+/// `depth` fetches windows instead of the full history (SPEC-SHALLOW §8.4).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pull_all_with_source(
     cwd: &Path,
@@ -533,9 +534,11 @@ pub(crate) fn pull_all_with_source(
     tags: bool,
     cfg: &crate::config::Config,
     attestations: (bool, bool, &str),
+    depth: Option<kit_sync::Depth>,
     terminal: &Terminal,
 ) -> Result<kit_sync::PullReport, Error> {
     let mut options = kit_sync::SyncOptions::default()
+        .with_depth(depth)
         .with_target_branch(target_branch.map(str::to_owned))
         .with_checkout(checkout)
         .with_verify_signatures(require_signed)
@@ -560,9 +563,11 @@ pub(crate) fn fetch_all_with_source(
     tags: bool,
     cfg: &crate::config::Config,
     attestations: (bool, bool, &str),
+    depth: Option<kit_sync::Depth>,
     terminal: &Terminal,
 ) -> Result<kit_sync::FetchReport, Error> {
     let mut options = kit_sync::SyncOptions::default()
+        .with_depth(depth)
         .with_verify_signatures(require_signed)
         .with_prune(prune)
         .with_tags(tags)

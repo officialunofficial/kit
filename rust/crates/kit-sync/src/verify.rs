@@ -423,11 +423,25 @@ pub(crate) fn verify_history_signatures(
     tip: &Hash,
     verified: &mut VerifiedHistory,
 ) -> Result<(), SyncError> {
+    verify_history_within(store, observer, tip, verified, None)
+}
+
+/// [`verify_history_signatures`] in a repository whose history stops at
+/// `boundary`: the walk checks each commit in the record and does not follow
+/// its parents (SPEC-SHALLOW SH6).
+pub(crate) fn verify_history_within(
+    store: &(impl ClosureSource + ?Sized),
+    observer: &dyn Observer<SyncEvent>,
+    tip: &Hash,
+    verified: &mut VerifiedHistory,
+    boundary: Option<&kit_core::shallow::Boundary>,
+) -> Result<(), SyncError> {
     let mut walk = HistoryWalk {
         verified,
         anchored: None,
         failed: None,
         missing: None,
+        boundary,
         cap: kit_core::ops::graph::MAX_REACHABLE,
         read: 0,
     };
@@ -449,6 +463,8 @@ pub(crate) struct HistoryWalk<'a> {
     /// object, and a walk that finds an object missing adds that object and
     /// the objects on its walk path to it.
     pub(crate) missing: Option<&'a mut MissingHistory>,
+    /// When set, the walk does not follow the parents of a commit it holds.
+    pub(crate) boundary: Option<&'a kit_core::shallow::Boundary>,
     /// The most objects one walk visits.
     pub(crate) cap: usize,
     /// Commits, remixes and tags the walk read in full, counted on success
@@ -512,7 +528,9 @@ impl HistoryWalk<'_> {
             };
             self.read += 1;
             let before = pending.len();
+            let cut = self.boundary.is_some_and(|b| b.contains(&h));
             match &obj {
+                Object::Commit(_) | Object::Remix(_) if cut => {}
                 Object::Commit(c) => pending.extend(&c.parents),
                 Object::Remix(r) => pending.extend(&r.parents),
                 // The target is followed whatever type the tag declares: the

@@ -865,14 +865,15 @@ Read-only plumbing (object/ref inspection, for scripts and agents):
   outside an
   `-o`/`-c` selection). `-z` NUL-terminates records and emits raw paths
   (otherwise special-byte paths &mdash; including under `-s` &mdash; are C-style quoted).
-- `kit rev-parse [--short[=N]] [--abbrev-ref] [--show-toplevel] [--verify [-q]] [<rev>...]`
+- `kit rev-parse [--short[=N]] [--abbrev-ref] [--show-toplevel] [--is-shallow-repository] [--verify [-q]] [<rev>...]`
   &mdash; resolve revisions to object ids. Bare `<rev>...` prints each resolved
   64-hex id; `--short[=N]` abbreviates (default 7, a BLAKE3 prefix);
   `--abbrev-ref HEAD` prints the current branch; kit always errors on an
   unresolvable revision; `<rev>:<path>` prints the id of the object at
   `<path>` in the tree of `<rev>`; `--show-toplevel` prints the
   repository root (the directory holding `.kit`, found by walking up from
-  cwd). `--verify <rev>` takes exactly one revision, prints its full id and
+  cwd). `--is-shallow-repository` prints `true` when `.kit/shallow` exists
+  and `false` otherwise. `--verify <rev>` takes exactly one revision, prints its full id and
   needs the object in the store. On any other input it prints nothing on
   stdout and exits `1` (`64` when the count of revisions is not one).
   `-q`/`--quiet` also drops the message. `--verify` does not combine with
@@ -1543,9 +1544,13 @@ attestation support warn once per command and skip the log.
   a build with `--features sparse-checkout`). Note this is an
   **enhancement over git**: kit's `--sparse` takes one or more PATTERN
   arguments, whereas git's `clone --sparse` is a boolean flag (it cones
-  to the top-level files and you add patterns afterward). **`--depth N` is not
-  supported**: passing it fails with a `--depth is not supported` usage error
-  rather than silently producing a full clone; see "Divergences from Git".
+  to the top-level files and you add patterns afterward). `--depth N` makes a
+  shallow clone (SPEC-SHALLOW): it fetches the last `N` commits of each branch
+  and records the boundary in `.kit/shallow`. Only a remote that builds packs
+  serves it, `kit+https` or `kit+ssh`; a file or S3 remote fails with "this
+  remote cannot serve a shallow fetch". A shallow clone takes no tags and
+  checks the signature of each commit it holds. `N` is from 1 to 2147483647,
+  and `--depth` does not combine with `--sparse`.
   - `-b`/`--branch <name>` &mdash; check out `<name>` instead of the remote's
     default branch. The branch MUST exist among the remote's advertised
     refs; unlike the default heuristic (current default branch, falling
@@ -1565,8 +1570,15 @@ attestation support warn once per command and skip the log.
     as the `kit+closure://` URL of its directory.
 - `kit fetch [<remote>] [--all] [-p|--prune] [--tags | --no-tags]
   [--no-attestations | --refetch-attestations]
+  [--depth N | --deepen N | --unshallow]
   [--no-verify-signatures] [--format=json] [-q|--quiet]` &mdash; download from
-  remote without merging. After the branches it takes every remote tag
+  remote without merging. `--depth N` fetches the last `N` commits of each
+  remote branch, `--deepen N` fetches `N` more commits of each branch than the
+  repository holds, and `--unshallow` fetches the full history and removes
+  `.kit/shallow` (SPEC-SHALLOW §8.4). In a shallow repository, a fetch or pull
+  without them keeps the depth of each branch. These fetches take no tags and
+  no attestations, and need a remote that builds packs. `--unshallow` in a
+  repository that is not shallow fails. After the branches it takes every remote tag
   (SPEC-TRANSPORT §1.4); `--tags` says so explicitly, and `--no-tags` skips
   them. The last of the two flags wins. A tag publishes to `refs/tags/<t>` only
   once its closure is local, its tag object carries its name and, with
@@ -2346,10 +2358,10 @@ These are documented behaviors, not bugs:
   ids are full 64-hex BLAKE3 (git's are 40-hex SHA-1). A staged rename
   emits a `2` record with git's score (`R100`, `R90`); `--branch` header
   lines are not emitted.
-- **`kit clone --depth N` is not supported.** `clone` rejects it with a
-  `--depth is not supported` usage error rather than silently producing a
-  full clone. A clone holds the full history, so every commit verifies with its
-  ancestors.
+- **`kit fetch --deepen N` counts from the new remote tip.** git counts from
+  the shallow boundary. When the remote moved by `k` commits, kit moves the
+  boundary `N - k` commits toward the roots. A shallow clone or fetch takes no
+  tags, and a file or S3 remote cannot serve one (SPEC-SHALLOW §8.4).
 - **`kit blame --ignore-rev-precise` (opt-in) is a content-addressed
   refinement of `--ignore-rev` fall-through, not git's positional guess.**
   git's `--ignore-rev` pairs a changed hunk's k-th added line with its k-th

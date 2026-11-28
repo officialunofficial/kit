@@ -117,6 +117,20 @@ pub enum SyncError {
         /// The type the tip has, such as `tree`.
         found: &'static str,
     },
+    /// The window a remote sent does not make the window it claimed
+    /// (SPEC-SHALLOW §8.2). Nothing names it.
+    #[error("refused the window: {0}")]
+    Window(kit_core::shallow::ReceivedError),
+    /// The boundary record cannot be read or written.
+    #[error("shallow record: {0}")]
+    Shallow(#[from] kit_core::shallow::ShallowError),
+    /// `--unshallow` in a repository with no boundary record.
+    #[error("the repository is not shallow")]
+    NotShallow,
+    /// A pull needs history beyond the shallow boundary to decide whether it
+    /// fast-forwards.
+    #[error("the merge base is beyond the shallow boundary; run kit fetch --deepen")]
+    BeyondShallowBoundary,
     /// A remote name is not a legal ref name, so it cannot name a record
     /// under `.kit/applied-packs/`.
     #[error("invalid remote name for applied-packs record: '{0}'")]

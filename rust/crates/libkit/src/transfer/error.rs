@@ -211,6 +211,12 @@ pub enum Error {
     /// a raw path component under `.kit/applied-packs/`.
     #[error("invalid remote name for applied-packs record: '{0}'")]
     InvalidRemoteName(String),
+    /// A shallow clone or fetch failed (SPEC-SHALLOW): the remote sent a
+    /// window that fails the checks, the record cannot be read or written,
+    /// `--unshallow` found no record, or a pull needs history beyond the
+    /// boundary. The message is the engine's.
+    #[error("{0}")]
+    Shallow(kit_sync::SyncError),
     /// One advance would need more data packs than the server permits per
     /// advance. `commit` names the single commit or merge that cannot be split
     /// further when the refusal came from the pre-flight dry seal, before
@@ -450,6 +456,9 @@ impl From<kit_sync::SyncError> for Error {
                 Self::UnsignedOrInvalidObject { hash, reason }
             }
             S::InvalidRemoteName(n) => Self::InvalidRemoteName(n),
+            e @ (S::Window(_) | S::Shallow(_) | S::NotShallow | S::BeyondShallowBoundary) => {
+                Self::Shallow(e)
+            }
             // A variant of a newer engine reports its message as an I/O error.
             other => Self::Io(std::io::Error::other(other)),
         }

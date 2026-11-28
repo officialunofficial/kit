@@ -56,6 +56,26 @@ pub trait RemoteSource {
         sink: &mut dyn PackSink,
     ) -> Result<(), SourceError>;
 
+    /// Whether the remote builds window packs for a shallow fetch
+    /// (SPEC-SHALLOW §8.2). Unknown sources refuse.
+    fn supports_download_window(&self) -> bool {
+        false
+    }
+
+    /// `DownloadWindow`: the packs go to `sink` and the reply is the boundary
+    /// the server listed. The caller checks the window before it names
+    /// anything.
+    fn download_window(
+        &self,
+        request: &kit_core::protocol::WindowRequest,
+        sink: &mut dyn kit_core::protocol::WindowSink,
+    ) -> Result<Vec<Hash>, SourceError> {
+        let _ = (request, sink);
+        Err(SourceError::Unsupported(
+            kit_core::protocol::SHALLOW_UNSUPPORTED,
+        ))
+    }
+
     /// The remote's repository cursor (SPEC-TRANSPORT §1.2), or `None` when
     /// it offers none.
     fn repo_cursor(&self) -> Result<Option<kit_core::protocol::RepoCursor>, SourceError> {
@@ -250,6 +270,18 @@ impl<'a> TransportSource<'a> {
 }
 
 impl RemoteSource for TransportSource<'_> {
+    fn supports_download_window(&self) -> bool {
+        self.transport.supports_download_window()
+    }
+    fn download_window(
+        &self,
+        request: &kit_core::protocol::WindowRequest,
+        sink: &mut dyn kit_core::protocol::WindowSink,
+    ) -> Result<Vec<Hash>, SourceError> {
+        self.transport
+            .download_window(request, sink)
+            .map_err(Into::into)
+    }
     fn pack_exists(&self, key: &PackKey, hint: &str) -> Result<bool, SourceError> {
         self.transport
             .pack_exists(key, Some(hint))

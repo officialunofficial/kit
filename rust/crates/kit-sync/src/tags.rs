@@ -285,6 +285,7 @@ impl TagProver {
                 anchored: Some(&trusted.anchored),
                 failed: Some(failed),
                 missing: Some(missing),
+                boundary: None,
                 cap: *cap,
                 read: 0,
             };

@@ -50,6 +50,7 @@ mod observer;
 pub mod packmap;
 mod pull;
 pub mod push;
+mod shallow_fetch;
 pub use push::{PushError, PushLease, PushOptions, PushReport, PushTarget, push};
 mod apply;
 mod publication;
@@ -88,6 +89,20 @@ pub use source_error::{FailureClass, RemoteDetail, RemoteFailure, SourceError};
 pub use tags::{TAG_SELF_HEALS_PER_FETCH, TagRejectReason, TagRejection, TagWarning};
 
 use kit_core::store::SyncPolicy;
+
+/// How a clone or fetch limits history (SPEC-SHALLOW §8.4). A fetch in a
+/// repository with a boundary record and no depth keeps the local depth of
+/// each branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Depth {
+    /// The window of each remote branch at this depth (`--depth N`).
+    Exact(u32),
+    /// The local depth of each branch plus this many commits (`--deepen N`).
+    Deepen(u32),
+    /// The full history; the record goes (`--unshallow`).
+    Unshallow,
+}
 
 /// Options shared by [`fetch`], [`pull`] and [`clone`]. Start from
 /// [`SyncOptions::default`] and set the fields you need.
@@ -143,6 +158,10 @@ pub struct SyncOptions {
     /// --no-checkout`), and `kit checkout` fills the worktree later. A pull
     /// that moves an existing branch ignores it.
     pub checkout: bool,
+    /// Fetch windows instead of the full history (SPEC-SHALLOW §8.4). `None`
+    /// fetches the full history, unless the repository already has a
+    /// boundary record.
+    pub depth: Option<Depth>,
 }
 
 impl SyncOptions {
@@ -195,6 +214,13 @@ impl SyncOptions {
         self
     }
 
+    /// Set [`depth`](Self::depth).
+    #[must_use]
+    pub fn with_depth(mut self, depth: Option<Depth>) -> Self {
+        self.depth = depth;
+        self
+    }
+
     /// Set [`sync_policy`](Self::sync_policy).
     #[must_use]
     pub fn with_sync_policy(mut self, policy: SyncPolicy) -> Self {
@@ -218,6 +244,7 @@ impl Default for SyncOptions {
             remote_url: String::new(),
             attestation_decode_bytes: kit_attest::pack::MAX_FETCH_DECODED_BYTES,
             checkout: true,
+            depth: None,
         }
     }
 }

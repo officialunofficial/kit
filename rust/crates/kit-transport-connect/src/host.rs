@@ -777,6 +777,18 @@ impl RemoteSource for HostSource<'_> {
     fn supports_attestations(&self) -> bool {
         self.0.supports_attestations()
     }
+    fn supports_download_window(&self) -> bool {
+        self.0.supports_download_window()
+    }
+    fn download_window(
+        &self,
+        request: &kit_core::protocol::WindowRequest,
+        sink: &mut dyn kit_core::protocol::WindowSink,
+    ) -> Result<Vec<Hash>, SourceError> {
+        self.0
+            .download_window(request, sink)
+            .map_err(|e| self.failure(e, false))
+    }
     fn write_attestmap(
         &self,
         condition: kit_core::refs::RefWriteCondition,

@@ -191,6 +191,7 @@ fn pull_one(
                                 opts.tags.fetch_tags(),
                                 &cfg.merged,
                                 opts.attestations.settings(&cfg.merged, endpoint),
+                                None,
                                 progress.terminal(),
                             )
                             .map(|fetch| (fetch, None))
@@ -205,6 +206,7 @@ fn pull_one(
                                 opts.tags.fetch_tags(),
                                 &cfg.merged,
                                 opts.attestations.settings(&cfg.merged, endpoint),
+                                None,
                                 progress.terminal(),
                             )
                             .map(|report| {

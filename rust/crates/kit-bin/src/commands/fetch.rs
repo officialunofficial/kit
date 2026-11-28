@@ -69,9 +69,40 @@ struct FetchOpts {
     /// one JSON object is printed per remote fetched.
     #[arg(long, value_enum, default_value = "default")]
     format: FetchFormat,
+    #[command(flatten)]
+    shallow: ShallowFlags,
     /// Suppress transfer progress output on stderr.
     #[arg(short = 'q', long)]
     quiet: bool,
+}
+
+/// The history a fetch takes (SPEC-SHALLOW §8.4). Without one, a fetch in a
+/// shallow repository keeps the depth of each branch.
+#[derive(Debug, clap::Args)]
+struct ShallowFlags {
+    /// Fetch the last N commits of each remote branch, and record the
+    /// boundary in `.kit/shallow`.
+    #[arg(long, value_name = "N", value_parser = super::clone::depth_parser(),
+          conflicts_with_all = ["deepen", "unshallow"])]
+    depth: Option<u32>,
+    /// Fetch N more commits of each branch than the repository holds.
+    #[arg(long, value_name = "N", value_parser = super::clone::depth_parser(),
+          conflicts_with = "unshallow")]
+    deepen: Option<u32>,
+    /// Fetch the full history and remove the boundary record.
+    #[arg(long)]
+    unshallow: bool,
+}
+
+impl ShallowFlags {
+    fn depth(&self) -> Option<kit_sync::Depth> {
+        match (self.depth, self.deepen, self.unshallow) {
+            (Some(n), _, _) => Some(kit_sync::Depth::Exact(n)),
+            (_, Some(n), _) => Some(kit_sync::Depth::Deepen(n)),
+            (_, _, true) => Some(kit_sync::Depth::Unshallow),
+            _ => None,
+        }
+    }
 }
 
 #[must_use]
@@ -189,6 +220,7 @@ fn fetch_one(
                             opts.tags.fetch_tags(),
                             &cfg.merged,
                             opts.attestations.settings(&cfg.merged, endpoint),
+                            opts.shallow.depth(),
                             progress.terminal(),
                         )
                     })

@@ -371,6 +371,17 @@ impl<
         self.server_info()
             .is_some_and(|info| info.supports_attestations == Some(true))
     }
+    fn supports_download_window(&self) -> bool {
+        self.server_info()
+            .is_some_and(|info| info.supports_download_window == Some(true))
+    }
+    fn download_window(
+        &self,
+        request: &kit_core::protocol::WindowRequest,
+        sink: &mut dyn kit_core::protocol::WindowSink,
+    ) -> Result<Vec<Hash>, SourceError> {
+        ClientSource::download_window(self, request, sink)
+    }
     fn write_attestmap(
         &self,
         condition: kit_core::refs::RefWriteCondition,

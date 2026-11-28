@@ -15,6 +15,9 @@ use kit_core::protocol::{
 use kit_core::shallow::{ReceivedError, Window, check_received};
 use kit_core::store::ObjectStore;
 
+use crate::source::RemoteSource;
+use crate::{SourceError, SyncError};
+
 /// Why a shallow fetch could not receive its window.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -64,6 +67,35 @@ pub fn receive_window(
         request.depth,
         &listed,
     )?)
+}
+
+/// [`receive_window`] through a [`RemoteSource`], as a fetch reads a remote.
+/// A refused or failed request is [`SyncError::Source`], a pack that does not
+/// unpack is [`SyncError::Pack`] or [`SyncError::Io`], and a window that
+/// fails the checks is [`SyncError::Window`].
+pub(crate) fn receive_window_from(
+    source: &dyn RemoteSource,
+    store: &ObjectStore,
+    request: &WindowRequest,
+) -> Result<Window, SyncError> {
+    request.validate().map_err(SourceError::from)?;
+    if !source.supports_download_window() {
+        return Err(SourceError::Unsupported(SHALLOW_UNSUPPORTED).into());
+    }
+    let mut sink = StoreSink {
+        store,
+        open: None,
+        failure: None,
+    };
+    let listed = source.download_window(request, &mut sink);
+    match sink.failure {
+        Some(WindowFetchError::Pack(e)) => return Err(e.into()),
+        Some(WindowFetchError::Transport(e)) => return Err(SourceError::from(e).into()),
+        Some(WindowFetchError::Received(e)) => return Err(SyncError::Window(e)),
+        None => {}
+    }
+    let listed = listed?;
+    check_received(store, &request.tips, request.depth, &listed).map_err(SyncError::Window)
 }
 
 /// Spools each pack of a window, checks it against its key and unpacks it
