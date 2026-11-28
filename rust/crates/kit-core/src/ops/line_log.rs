@@ -11,7 +11,6 @@
 use std::ops::Range;
 
 use super::blame::matched_line_spans;
-use super::diff::changed_line_spans;
 
 /// A span of lines: 0-based, end excluded.
 pub type Span = Range<usize>;
@@ -337,8 +336,9 @@ impl Open {
 
 /// The hunks of the spans of `ranges`, the commit's set, between the
 /// parent's version `parent` and the commit's version `target`. A port of
-/// git's `line_range_callback`: the standard diff, with the largest span
-/// as the context when it is more than 3 lines, clipped to each range in
+/// git's `line_range_callback`: the diff aligned as [`changes`] aligns it,
+/// so a range that a change touches prints that change, with the largest
+/// span as the context when it is more than 3 lines, clipped to each range in
 /// turn. A removal waits for the next line of the commit: it joins the
 /// range hunk when that line is in the range or ends the hunk, and is
 /// dropped otherwise. A hunk with only context is not printed.
@@ -368,7 +368,7 @@ pub fn hunks(ranges: &RangeSet, parent: &[u8], target: &[u8]) -> Vec<RangeHunk> 
     let standard = standard_hunks(
         &p_lines,
         t_lines.len(),
-        &changed_line_spans(parent, target),
+        &matched_line_spans(parent, target),
         context,
     );
     for hunk in &standard {
