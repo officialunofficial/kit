@@ -98,7 +98,8 @@ use kit_core::store::SyncPolicy;
 pub enum Depth {
     /// The window of each remote branch at this depth (`--depth N`).
     Exact(u32),
-    /// The local depth of each branch plus this many commits (`--deepen N`).
+    /// This many more generations below each commit of the record, and each
+    /// branch at its local depth (`--deepen N`).
     Deepen(u32),
     /// The full history; the record goes (`--unshallow`).
     Unshallow,

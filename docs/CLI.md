@@ -1573,8 +1573,8 @@ attestation support warn once per command and skip the log.
   [--depth N | --deepen N | --unshallow]
   [--no-verify-signatures] [--format=json] [-q|--quiet]` &mdash; download from
   remote without merging. `--depth N` fetches the last `N` commits of each
-  remote branch, `--deepen N` fetches `N` more commits of each branch than the
-  repository holds, and `--unshallow` fetches the full history and removes
+  remote branch, `--deepen N` fetches `N` more generations below each commit of
+  the boundary, as git does, and `--unshallow` fetches the full history and removes
   `.kit/shallow` (SPEC-SHALLOW §8.4). In a shallow repository, a fetch or pull
   without them keeps the depth of each branch. These fetches take no tags and
   no attestations, and need a remote that builds packs. `--unshallow` in a
@@ -2358,10 +2358,10 @@ These are documented behaviors, not bugs:
   ids are full 64-hex BLAKE3 (git's are 40-hex SHA-1). A staged rename
   emits a `2` record with git's score (`R100`, `R90`); `--branch` header
   lines are not emitted.
-- **`kit fetch --deepen N` counts from the new remote tip.** git counts from
-  the shallow boundary. When the remote moved by `k` commits, kit moves the
-  boundary `N - k` commits toward the roots. A shallow clone or fetch takes no
-  tags, and a file or S3 remote cannot serve one (SPEC-SHALLOW §8.4).
+- **A shallow clone or fetch takes no tags**, and a file or S3 remote cannot
+  serve one. When a fetch fills the commits a remote added past the depth, it
+  may take a few commits below the old boundary, where git stops exactly at
+  the commits it holds (SPEC-SHALLOW §8.4).
 - **`kit blame --ignore-rev-precise` (opt-in) is a content-addressed
   refinement of `--ignore-rev` fall-through, not git's positional guess.**
   git's `--ignore-rev` pairs a changed hunk's k-th added line with its k-th

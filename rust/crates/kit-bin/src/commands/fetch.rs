@@ -85,7 +85,8 @@ struct ShallowFlags {
     #[arg(long, value_name = "N", value_parser = super::clone::depth_parser(),
           conflicts_with_all = ["deepen", "unshallow"])]
     depth: Option<u32>,
-    /// Fetch N more commits of each branch than the repository holds.
+    /// Fetch N more generations of parents below each commit of the shallow
+    /// boundary, as git does.
     #[arg(long, value_name = "N", value_parser = super::clone::depth_parser(),
           conflicts_with = "unshallow")]
     deepen: Option<u32>,

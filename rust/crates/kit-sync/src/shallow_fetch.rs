@@ -58,27 +58,40 @@ pub(crate) fn fetch_windows(
     let _guard = store.prune_guard()?;
     kit_core::pack::sweep_spool_dir(&store.spool_dir());
 
-    let (groups, have) = plan(store, layout, remote, &record, &branches, options)?;
+    let (asks, have) = plan(store, layout, remote, &record, &branches, options)?;
 
     // SH8, step 1: receive and check every window before anything names it.
-    let mut commits: BTreeSet<Hash> = BTreeSet::new();
-    let mut boundary: BTreeSet<Hash> = BTreeSet::new();
-    for (depth, tips) in groups {
-        let tips: Vec<Hash> = tips.into_iter().collect();
-        for part in tips.chunks(MAX_WINDOW_TIPS) {
-            if observer.cancelled() {
-                return Err(SyncError::Interrupted);
+    let mut received = Received::default();
+    for ask in asks {
+        let mut depth = ask.depth;
+        let mut tips = ask.tips;
+        let mut tips_were_parents = false;
+        while !tips.is_empty() {
+            let boundary = received.fetch(source, store, observer, &tips, depth, &have)?;
+            if !ask.fill {
+                break;
             }
-            let request = WindowRequest {
-                tips: part.to_vec(),
-                depth,
-                have: have.clone(),
+            // A tracked branch fills its history down to what the store
+            // holds. A new boundary commit that the old record does not
+            // name and that has an absent parent lies above a gap. The next
+            // request asks for those parents, with a depth that starts at 1
+            // and doubles while a gap remains.
+            let mut next = BTreeSet::new();
+            for id in boundary {
+                if !record.contains(&id) {
+                    next.extend(absent_parents(store, &id)?);
+                }
+            }
+            depth = if tips_were_parents {
+                depth.saturating_mul(2).min(MAX_DEPTH)
+            } else {
+                1
             };
-            let window = receive_window_from(source, store, &request)?;
-            commits.extend(window.commits);
-            boundary.extend(window.boundary.iter().copied());
+            tips_were_parents = true;
+            tips = next;
         }
     }
+    let Received { commits, boundary } = received;
     for (name, tip) in &branches {
         ensure_commit_tip(store, name, tip)?;
     }
@@ -123,10 +136,55 @@ pub(crate) fn fetch_windows(
     Ok(report)
 }
 
-/// The tips of the window requests, by depth.
-type Groups = BTreeMap<u32, BTreeSet<Hash>>;
+/// The windows a fetch received.
+#[derive(Default)]
+struct Received {
+    commits: BTreeSet<Hash>,
+    boundary: BTreeSet<Hash>,
+}
 
-/// The tips to ask for at each depth, and the commits to list as `have`.
+impl Received {
+    /// Receive and check the window of `tips` at `depth`, in requests of at
+    /// most [`MAX_WINDOW_TIPS`] tips, and return its boundary.
+    fn fetch(
+        &mut self,
+        source: &dyn RemoteSource,
+        store: &ObjectStore,
+        observer: &dyn Observer<SyncEvent>,
+        tips: &BTreeSet<Hash>,
+        depth: u32,
+        have: &[Hash],
+    ) -> Result<BTreeSet<Hash>, SyncError> {
+        let tips: Vec<Hash> = tips.iter().copied().collect();
+        let mut boundary = BTreeSet::new();
+        for part in tips.chunks(MAX_WINDOW_TIPS) {
+            if observer.cancelled() {
+                return Err(SyncError::Interrupted);
+            }
+            let request = WindowRequest {
+                tips: part.to_vec(),
+                depth,
+                have: have.to_vec(),
+            };
+            let window = receive_window_from(source, store, &request)?;
+            self.commits.extend(window.commits);
+            boundary.extend(window.boundary.iter().copied());
+        }
+        self.boundary.extend(boundary.iter().copied());
+        Ok(boundary)
+    }
+}
+
+/// Tips to ask for at one depth. With `fill`, the fetch goes on until the
+/// history of the tips meets what the store holds.
+struct Ask {
+    depth: u32,
+    tips: BTreeSet<Hash>,
+    fill: bool,
+}
+
+/// The windows to ask for (SPEC-SHALLOW §8.4), and the commits to list as
+/// `have`.
 fn plan(
     store: &ObjectStore,
     layout: &RepoLayout,
@@ -134,8 +192,8 @@ fn plan(
     record: &Boundary,
     branches: &[(String, Hash)],
     options: &SyncOptions,
-) -> Result<(Groups, Vec<Hash>), SyncError> {
-    // Each branch's depth, from the local window of its tracking tip.
+) -> Result<(Vec<Ask>, Vec<Hash>), SyncError> {
+    // Each tracked branch's depth, from the local window of its tracking tip.
     let tracked: BTreeMap<&str, Hash> = branches
         .iter()
         .filter_map(|(name, _)| {
@@ -151,16 +209,23 @@ fn plan(
         local.insert(name, local_depth(store, record, *tip)?);
     }
     let shallowest = local.values().min().copied().unwrap_or(1);
-    let mut groups = Groups::new();
+    let mut asks: BTreeMap<(u32, bool), BTreeSet<Hash>> = BTreeMap::new();
     for (name, tip) in branches {
-        let base = local.get(name.as_str()).copied().unwrap_or(shallowest);
-        let depth = match options.depth {
-            Some(Depth::Exact(n)) => n,
-            Some(Depth::Deepen(n)) => base.saturating_add(n).min(MAX_DEPTH),
-            Some(Depth::Unshallow) => MAX_DEPTH,
-            None => base,
+        let key = match (options.depth, local.get(name.as_str())) {
+            (Some(Depth::Exact(n)), _) => (n, false),
+            (Some(Depth::Unshallow), _) => (MAX_DEPTH, false),
+            (_, Some(depth)) => (*depth, true),
+            (_, None) => (shallowest, false),
         };
-        groups.entry(depth).or_default().insert(*tip);
+        asks.entry(key).or_default().insert(*tip);
+    }
+    if let Some(Depth::Deepen(n)) = options.depth {
+        // git counts a deepen from the boundary: each commit of the record
+        // gains `n` generations of parents.
+        let depth = n.saturating_add(1).min(MAX_DEPTH);
+        asks.entry((depth, false))
+            .or_default()
+            .extend(record.iter().copied().filter(|id| store.contains(id)));
     }
     let have: Vec<Hash> = tracked
         .values()
@@ -171,8 +236,11 @@ fn plan(
         .into_iter()
         .take(MAX_WINDOW_TIPS)
         .collect();
-
-    Ok((groups, have))
+    let asks = asks
+        .into_iter()
+        .map(|((depth, fill), tips)| Ask { depth, tips, fill })
+        .collect();
+    Ok((asks, have))
 }
 
 /// The remote's branches with their tips. A named target branch that the
@@ -210,7 +278,16 @@ fn parents(store: &ObjectStore, id: &Hash) -> Result<Option<Vec<Hash>>, SyncErro
 }
 
 fn has_absent_parent(store: &ObjectStore, id: &Hash) -> Result<bool, SyncError> {
-    Ok(parents(store, id)?.is_some_and(|ps| ps.iter().any(|p| !store.contains(p))))
+    Ok(!absent_parents(store, id)?.is_empty())
+}
+
+/// The parents of `id` that are not in the store; none when `id` is absent.
+fn absent_parents(store: &ObjectStore, id: &Hash) -> Result<Vec<Hash>, SyncError> {
+    Ok(parents(store, id)?
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| !store.contains(p))
+        .collect())
 }
 
 /// The local depth of `tip` (SPEC-SHALLOW §8.4): one more than the greatest
