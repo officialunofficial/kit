@@ -233,23 +233,32 @@ A clone or fetch with a depth flag, and any fetch in a repository that has a
 record, asks for windows (§8.2) instead of downloading packmap chains. Each
 remote branch gets a depth:
 
-| Flag | Depth of a branch |
+| Flag | Windows asked for |
 |---|---|
-| `--depth N` | `N`. |
-| `--deepen N` | The local depth of the branch plus `N`. |
-| `--unshallow` | 2^31 - 1, the full history. |
-| none, in a shallow repository | The local depth of the branch. |
+| `--depth N` | Each remote tip at depth `N`. |
+| `--deepen N` | Each remote tip as with no flag, and each commit of the record at depth `N + 1`. |
+| `--unshallow` | Each remote tip at depth 2^31 - 1, the full history. |
+| none, in a shallow repository | Each remote tip at the local depth of its branch. |
+
+So a deepen counts from the boundary, as git does: each commit of the record
+gains `N` generations of parents.
 
 The **local depth** of a branch is one more than the greatest distance from
 its tracking tip to a commit that a walk from that tip reaches, where the walk
 does not follow the parents of a commit in the record. A branch with no
 tracking ref, or whose tracking tip is not in the store, takes the local
-depth of the shallowest tracked branch, or 1 when there is none. The depth is
-counted from the new remote tip, so when the remote moved by `k` commits a
-`--deepen N` moves the boundary `N - k` commits toward the roots. git counts
-`--deepen` from the boundary instead.
+depth of the shallowest tracked branch, or 1 when there is none.
 
-The fetch sends one window request for each distinct depth. `have` lists the
+A branch with a tracking tip in the store fills its history down to what the
+store holds. When the remote moved by more than the local depth, a commit of
+the received boundary that the old record does not name has a parent that is
+not in the store. The fetch then asks for those parents, at depth 1, then 2,
+then twice the last depth, until no such commit remains. A request that finds
+the old history may also take a few commits below the old boundary: a window
+cannot stop at commits the client holds.
+
+The fetch sends one window request for each distinct depth, and more for a
+fill. `have` lists the
 local tracking tips and the commits of the record that are in the store, at
 most 1,000 of them. Then, in this order (SH8):
 

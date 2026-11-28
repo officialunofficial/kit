@@ -315,8 +315,13 @@ fn a_deepen_only_adds_and_moves_the_boundary_toward_the_roots() {
         assert!(present(&work, &server.c(i)));
     }
     assert!(!present(&work, &server.c(1)));
-    let deepen = server.requests.lock().unwrap()[1].clone();
-    assert_eq!(deepen.depth, 4, "the local depth 2 plus 2");
+    // git counts a deepen from the boundary: c4 gains two generations.
+    let requests = server.requests.lock().unwrap().clone();
+    let deepen = requests
+        .iter()
+        .find(|r| r.tips == [server.c(4)])
+        .expect("a request from the boundary");
+    assert_eq!(deepen.depth, 3);
     assert!(
         deepen.have.contains(&server.c(5)),
         "the tracking tip is had"
@@ -456,4 +461,56 @@ fn a_pull_in_a_shallow_repository_fast_forwards_inside_the_window() {
         Some(server.c(3))
     );
     assert_eq!(std::fs::read(work.join("f.txt")).unwrap(), b"3\n");
+}
+
+#[test]
+fn a_deepen_after_the_remote_moved_counts_from_the_boundary() {
+    let server = Server::with_line(4);
+    let dir = TempDir::new().unwrap();
+    let work = dir.path().join("work");
+    shallow_clone(&server, &work, 1).unwrap();
+    server.commit(true);
+    server.commit(true);
+
+    fetch_with(&server, &work, Some(Depth::Deepen(1))).unwrap();
+
+    // As git: the new commits down to c3, and one more generation below it.
+    for i in 2..6 {
+        assert!(present(&work, &server.c(i)), "c{i}");
+    }
+    assert!(!present(&work, &server.c(1)));
+    assert_eq!(record(&work), [server.c(2)]);
+    assert_eq!(tracking(&work), Some(server.c(5)));
+}
+
+#[test]
+fn a_fetch_fills_the_history_a_remote_added_past_the_depth() {
+    let server = Server::with_line(3);
+    let dir = TempDir::new().unwrap();
+    let work = dir.path().join("work");
+    shallow_clone(&server, &work, 1).unwrap();
+    for _ in 0..3 {
+        server.commit(true);
+    }
+
+    fetch_with(&server, &work, None).unwrap();
+
+    for i in 2..6 {
+        assert!(present(&work, &server.c(i)), "c{i}");
+    }
+    assert!(!present(&work, &server.c(1)), "the old boundary stays");
+    assert_eq!(record(&work), [server.c(2)]);
+    pull(
+        &work,
+        &server.source(),
+        "default",
+        &options(None),
+        &NoopObserver,
+    )
+    .unwrap();
+    assert_eq!(
+        refs::read_ref(&RepoLayout::single(&work), "main").unwrap(),
+        Some(server.c(5)),
+        "main fast-forwards inside the window"
+    );
 }
