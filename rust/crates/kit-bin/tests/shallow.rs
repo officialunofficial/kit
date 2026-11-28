@@ -1,9 +1,10 @@
 //! A shallow repository: the boundary record `.kit/shallow` and the
 //! commands that stop at it (SPEC-SHALLOW §4 to §6).
 //!
-//! Until `clone --depth` exists, a test makes a repository shallow the way
-//! the record allows: it writes the record, then runs `gc`, which keeps the
-//! history only down to the record and drops what lies beyond it.
+//! A test makes a repository shallow without a server, the way the record
+//! allows: it writes the record, then runs `gc`, which keeps the history
+//! only down to the record and drops what lies beyond it.
+//! `ssh_shallow.rs` covers `clone --depth` over `kit serve`.
 #![allow(clippy::unwrap_used)] // unwrap is the assertion in test helpers
 
 mod common;

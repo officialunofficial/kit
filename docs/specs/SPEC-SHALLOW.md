@@ -7,10 +7,10 @@ audience: implementers of shallow clone, fetch depth and the commands that walk 
 
 # SPEC-SHALLOW &mdash; shallow clone and the history boundary
 
-Status: **Draft, advisory.** This is a design. No release ships it, and
-`kit clone --depth` stays a usage error until the work in §11 lands. When it
-lands, this document becomes normative and the THREAT-MODEL text of §9 goes
-into THREAT-MODEL.md.
+Status: **Draft, advisory.** This is a design. No release ships it yet.
+Steps 1 to 4 of §11 are in the tree, so `kit clone --depth` works; the push
+rule of §7 is not. When step 5 lands, this document becomes normative and the
+THREAT-MODEL text of §9 goes into THREAT-MODEL.md.
 Scope: what a shallow repository holds, the trust model of its boundary, the
 boundary record, the protocol that fills it, and how each command behaves at
 the boundary. See SPEC-CONVENTIONS §2 for the keywords.
@@ -226,6 +226,49 @@ Shallow limits the history and sparse limits the paths. They are orthogonal.
 The first version makes `--depth` with a sparse filter a usage error, because
 SPEC-SPARSE-CHECKOUT witnesses cover one tree and the window holds many. A
 later version can send a witness for each window commit.
+
+### 8.4 Fetch in a shallow repository
+
+A clone or fetch with a depth flag, and any fetch in a repository that has a
+record, asks for windows (§8.2) instead of downloading packmap chains. Each
+remote branch gets a depth:
+
+| Flag | Depth of a branch |
+|---|---|
+| `--depth N` | `N`. |
+| `--deepen N` | The local depth of the branch plus `N`. |
+| `--unshallow` | 2^31 - 1, the full history. |
+| none, in a shallow repository | The local depth of the branch. |
+
+The **local depth** of a branch is one more than the greatest distance from
+its tracking tip to a commit that a walk from that tip reaches, where the walk
+does not follow the parents of a commit in the record. A branch with no
+tracking ref, or whose tracking tip is not in the store, takes the local
+depth of the shallowest tracked branch, or 1 when there is none. The depth is
+counted from the new remote tip, so when the remote moved by `k` commits a
+`--deepen N` moves the boundary `N - k` commits toward the roots. git counts
+`--deepen` from the boundary instead.
+
+The fetch sends one window request for each distinct depth. `have` lists the
+local tracking tips and the commits of the record that are in the store, at
+most 1,000 of them. Then, in this order (SH8):
+
+1. The fetch receives and checks each window (§8.2). A failed check writes no
+   record and no ref.
+2. With signatures required, it checks the signature of each commit of each
+   window (SH6). A failure writes no record and no ref.
+3. Under `shallow.lock`, it writes the record: each commit of the old record
+   or of a window boundary that has a parent not in the store. A deepen that
+   fills every parent removes a commit from the record, and an unshallow
+   removes the file.
+4. Under the worktree lock, it writes the tracking refs.
+
+A shallow fetch takes no tags and no attestations, and it records no verified
+tip for a later fetch to stop at (THREAT-MODEL §3.1): a deepen must check
+every commit it introduces. `--unshallow` in a repository with no record, a
+depth with `--sparse`, and more than one of `--depth`, `--deepen` and
+`--unshallow` are usage errors. `kit rev-parse --is-shallow-repository`
+prints `true` when the record exists and `false` otherwise.
 
 ## 9. Changes to THREAT-MODEL when this ships
 

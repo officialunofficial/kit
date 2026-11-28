@@ -1327,3 +1327,27 @@ history.
 breadth-first reference on random graphs, the SH2 cross-check with
 `exact_record`, and unit tests of `window_objects` and `window_packs` over a
 store.
+
+## A shallow fetch writes objects, then the record, then refs
+
+**Always:** a clone or fetch with a depth, and any fetch in a shallow
+repository, receives and checks every window, checks the signature of each
+window commit when signatures are required, writes the record, and only then
+writes the tracking refs. The record it writes holds each commit of the old
+record or of a new boundary that has a parent outside the store. A deepen
+never removes an object or a ref, and an unshallow ends with every object of
+the remote's history and no record (SPEC-SHALLOW SH5, SH6 and SH8).
+
+**Because:** a ref that names a window before the record lists its boundary
+makes every walk from it fail on a missing parent, and a record written for a
+window that failed its check names commits the store does not hold.
+
+**If violated:** a crash or a hostile remote leaves a ref whose history
+cannot be walked, a commit beyond the boundary counts as checked, or a deepen
+drops history the repository had.
+
+**Enforced by:** `kit-sync/tests/shallow_fetch.rs` (the window and record of a
+shallow clone, deepen, unshallow, a plain fetch that keeps the depth, the
+signature check that stops at the boundary, and a refused window or signature
+that writes no record and no ref) and `kit-bin/tests/ssh_shallow.rs` over a
+real `kit serve`.
