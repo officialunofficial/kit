@@ -608,6 +608,23 @@ mod tests {
     }
 
     #[test]
+    fn a_touched_range_prints_the_change_that_touched_it() {
+        // Blame matches the old `l3` to the first new `l3`, so the second
+        // is the commit's. The hunk printed for that range must show it.
+        let range = set(&[1..2]);
+        let (parent, target) = (b"l0\nl3\n".as_slice(), b"l3\nl3\n".as_slice());
+        let (_, touched) = map_across(&range, &changes(parent, target));
+        assert!(!touched.is_empty());
+        let h = hunks(&range, parent, target);
+        assert!(
+            h.iter()
+                .flat_map(|h| &h.lines)
+                .any(|l| l.origin == b'+' || l.origin == b'-'),
+            "{h:?}"
+        );
+    }
+
+    #[test]
     fn a_creation_empties_the_range() {
         let ch = changes(b"", b"a\nb\n");
         let (parent, _) = map_across(&set(&[1..2]), &ch);
