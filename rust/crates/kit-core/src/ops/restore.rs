@@ -2946,6 +2946,43 @@ mod tests {
         store.write(&bytes).unwrap()
     }
 
+    /// A blob read can hash across threads, and a rayon worker that waits
+    /// on that hash may run another file's write on the same thread. That
+    /// nested write must not find the thread's blob buffer still borrowed.
+    #[test]
+    fn a_blob_write_nested_on_the_same_thread_succeeds() {
+        let (_dir, store) = fresh_store();
+        let outer = put_blob(&store, b"outer\n");
+        let inner = put_blob(&store, b"inner\n");
+        let target = tempfile::tempdir().unwrap();
+        let nested = |name: &str, hash: Hash| match write_blob_payload(
+            &store,
+            hash,
+            target.path(),
+            name,
+            false,
+            false,
+            None,
+        ) {
+            Ok(BlobStep::Written(result)) => {
+                result.unwrap();
+            }
+            Ok(BlobStep::Other(_)) => panic!("{name} is a blob"),
+            Err(e) => panic!("{name}: {e}"),
+        };
+        // The outer write holds the buffer while the inner one runs.
+        BLOB_BUFFER.with_borrow_mut(|_| nested("inner.txt", inner));
+        nested("outer.txt", outer);
+        assert_eq!(
+            fs::read(target.path().join("outer.txt")).unwrap(),
+            b"outer\n"
+        );
+        assert_eq!(
+            fs::read(target.path().join("inner.txt")).unwrap(),
+            b"inner\n"
+        );
+    }
+
     #[test]
     fn restore_refuses_case_aliases_before_writing_any_tracked_file() {
         let (_repo, store) = fresh_store();
