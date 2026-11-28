@@ -1742,6 +1742,11 @@ enum BlobStep {
 /// Read `blob_hash` into this thread's blob buffer and, when it is a blob,
 /// write its payload to `dir/name` straight from that buffer: the bytes are
 /// read once, verified where they lie, and written from there.
+///
+/// The buffer is taken out of its cell for the read and the write, and put
+/// back after. The read may hash across rayon threads, and a worker that
+/// waits on that hash can run another file's write on this thread; that
+/// write finds the cell empty, or in use, and starts a buffer of its own.
 fn write_blob_payload(
     store: &ObjectStore,
     blob_hash: Hash,
@@ -1751,23 +1756,32 @@ fn write_blob_payload(
     observe: bool,
     case_source: Option<&CaseRenameSource>,
 ) -> RestoreResult<BlobStep> {
-    BLOB_BUFFER.with_borrow_mut(|buf| {
-        let step = match store.read_blob_into(&blob_hash, buf)? {
-            BlobRead::Payload(payload) => BlobStep::Written(write_file_atomic(
-                dir,
-                name,
-                &buf[payload],
-                executable,
-                observe,
-                case_source,
-            )),
-            BlobRead::Object(obj) => BlobStep::Other(obj),
-        };
-        if buf.capacity() > MAX_KEPT_BLOB_BUFFER {
-            *buf = Vec::new();
-        }
-        Ok(step)
-    })
+    let mut buf = BLOB_BUFFER.with(|cell| {
+        cell.try_borrow_mut()
+            .map(|mut kept| std::mem::take(&mut *kept))
+            .unwrap_or_default()
+    });
+    let step = match store.read_blob_into(&blob_hash, &mut buf)? {
+        BlobRead::Payload(payload) => BlobStep::Written(write_file_atomic(
+            dir,
+            name,
+            &buf[payload],
+            executable,
+            observe,
+            case_source,
+        )),
+        BlobRead::Object(obj) => BlobStep::Other(obj),
+    };
+    if buf.capacity() <= MAX_KEPT_BLOB_BUFFER {
+        BLOB_BUFFER.with(|cell| {
+            if let Ok(mut kept) = cell.try_borrow_mut()
+                && kept.capacity() < buf.capacity()
+            {
+                *kept = buf;
+            }
+        });
+    }
+    Ok(step)
 }
 
 /// Stat-cache fields in [`worktree::stat_cache_fields`] order:
