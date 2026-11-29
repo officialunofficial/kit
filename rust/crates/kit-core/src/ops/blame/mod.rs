@@ -213,6 +213,10 @@ pub struct BlameOptions {
     /// first-parent chain only, so such a line is credited to the merge
     /// commit — the older linear-history behavior.
     pub first_parent: bool,
+    /// The shallow record. The walk treats each commit in it as a root of
+    /// the file's history: a line older than the boundary is credited to the
+    /// boundary commit, with its `boundary` mark (SPEC-SHALLOW §6).
+    pub shallow: Arc<crate::shallow::Boundary>,
 }
 
 impl BlameOptions {
@@ -366,7 +370,13 @@ pub fn blame_file_with(
         return Err(BlameError::FileNotFound(file_path.to_string()));
     }
 
-    let (nodes, children) = build_file_dag(store, head_hash, file_path, opts.first_parent)?;
+    let (nodes, children) = build_file_dag(
+        store,
+        head_hash,
+        file_path,
+        opts.first_parent,
+        &opts.shallow,
+    )?;
     let order = topo_order(&nodes, head_hash);
 
     let ctx = WalkCtx {

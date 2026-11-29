@@ -274,7 +274,8 @@ fn blame_exit_code(error: &blame::Error) -> u8 {
         // commits that is malformed or too long.
         blame::Error::IgnoreRevNotFound(_)
         | blame::Error::InvalidObjectName(_)
-        | blame::Error::IgnoreFileTooLong { .. } => exit::DATAERR,
+        | blame::Error::IgnoreFileTooLong { .. }
+        | blame::Error::Shallow(_) => exit::DATAERR,
         // An input is missing: a list file, a revision or a file in the tree.
         blame::Error::IgnoreFileUnreadable(_)
         | blame::Error::Revision(_)

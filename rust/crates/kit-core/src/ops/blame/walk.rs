@@ -84,6 +84,7 @@ pub(super) fn build_file_dag(
     head_hash: Hash,
     file_path: &str,
     first_parent: bool,
+    shallow: &crate::shallow::Boundary,
 ) -> BlameOutcome<(HashMap<Hash, DagNode>, HashMap<Hash, usize>)> {
     let mut nodes: HashMap<Hash, DagNode> = HashMap::new();
     let mut children: HashMap<Hash, usize> = HashMap::new();
@@ -103,7 +104,11 @@ pub(super) fn build_file_dag(
             continue;
         };
         blob_of.entry(commit_hash).or_insert(Some(blob_hash));
-        let raw_parents: &[Hash] = if first_parent {
+        // A commit of the shallow record is a root here: its parents are
+        // beyond the boundary.
+        let raw_parents: &[Hash] = if shallow.contains(&commit_hash) {
+            &[]
+        } else if first_parent {
             commit.parents.get(..1).unwrap_or(&[])
         } else {
             &commit.parents
