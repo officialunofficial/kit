@@ -196,3 +196,42 @@ fn a_record_that_is_not_canonical_is_refused() {
         );
     }
 }
+
+#[test]
+fn verify_checks_the_window_and_names_the_boundary() {
+    let (repo, ids) = shallow_at_c3();
+    let out = repo.run(&["verify", "HEAD"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains("ok: signature valid"), "{text}");
+    let boundary_line = text
+        .lines()
+        .find(|l| l.contains("shallow boundary"))
+        .unwrap_or_else(|| panic!("one line names the boundary: {text}"));
+    assert!(boundary_line.contains(&ids[2][..12]), "{boundary_line}");
+    // Nothing beyond the boundary is called verified, unsigned or missing.
+    for word in ["unsigned", "missing"] {
+        assert!(!text.contains(word), "{text}");
+    }
+}
+
+#[test]
+fn verify_full_fails_in_a_shallow_repository() {
+    let (repo, _) = shallow_at_c3();
+    let out = repo.run(&["verify", "--full", "HEAD"]);
+    assert!(!out.status.success(), "--full needs the whole history");
+    assert!(stderr(&out).contains("--unshallow"), "{}", stderr(&out));
+}
+
+#[test]
+fn verify_full_checks_the_whole_history_of_a_full_repository() {
+    let repo = Repo::new();
+    for i in 1..=3 {
+        repo.commit_file("f.txt", format!("{i}\n").as_bytes(), &format!("c{i}"));
+    }
+    let out = repo.run(&["verify", "--full", "HEAD"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains("history verified"), "{text}");
+    assert!(!text.contains("shallow"), "{text}");
+}
