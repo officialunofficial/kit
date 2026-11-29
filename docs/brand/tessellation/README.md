@@ -1,15 +1,16 @@
 # Tessellations
 
-Five patterns built from the kit solids. Each one fills its square frame with
+Five patterns built from the kit solids, in one hue: the Uno blue tones
+of the brand shapes. Each one fills its square frame with
 no gap and no overlap. A script proves that with exact arithmetic.
 
 | Pattern | Shapes | Picture | Coordinates | BLAKE3 of the coordinates |
 |---|---|---|---|---|
-| Tumbling blocks | Cubes as three rhombi, in rings of Uno blue | [SVG](tumbling-blocks.svg) | [txt](tumbling-blocks.txt) | `f7729bc5445cac77f73339e23549773e9a43c024f19ee363182d12ef104e8c88` |
-| Pyramid field | Triangles split down the middle: red pyramids up, blue pyramids down | [SVG](pyramid-field.svg) | [txt](pyramid-field.txt) | `0d8d628f411e779ec073956c82e11c6cb367635345ce3d45b4c761fc3fface4c` |
-| Pythagorean cubes | Bevelled 2 by 2 cubes and 1 by 1 squares | [SVG](pythagorean-cubes.svg) | [txt](pythagorean-cubes.txt) | `f407d6a8c24dfa98ac885b17f420ec9f4dcc4ce7a6ef622b3b008977723d0ec0` |
+| Tumbling blocks | Cubes as three rhombi in light, mid and deep blue | [SVG](tumbling-blocks.svg) | [txt](tumbling-blocks.txt) | `85b60d45bab42ad9c30b3d0807e384dae6de6d58a0155cc141d1b9f2e59a3b2b` |
+| Pyramid field | Triangles split down the middle: light pyramids up, deep pyramids down | [SVG](pyramid-field.svg) | [txt](pyramid-field.txt) | `7309d186f517f20fefba5fb5613e19ff1beb1d6cbcc93dc349544b500c573c36` |
+| Pythagorean cubes | Bevelled 2 by 2 cubes and pale 1 by 1 squares | [SVG](pythagorean-cubes.svg) | [txt](pythagorean-cubes.txt) | `c6ba3f45869efd23be9d6e950d385668984f931e3122f199244f655baef0636b` |
 | Truchet spheres | Quarter discs on a square grid; circles form where four meet | [SVG](truchet-spheres.svg) | [txt](truchet-spheres.txt) | `b4a7f5c03291e598c61e55ce1bd78fb1defc57f89ef45889cd15f8b383246b1d` |
-| Prism rows | Rows of squares between rows of triangles (3.3.3.4.4) | [SVG](prism-rows.svg) | [txt](prism-rows.txt) | `b390facf06582ab70e1a267d1ca25e6d1898841481c44f21fa9a7e88dfa49cba` |
+| Prism rows | Rows of squares between rows of triangles (3.3.3.4.4) | [SVG](prism-rows.svg) | [txt](prism-rows.txt) | `427aaae291ce8ebb2dd1b98c09307bf3e60659dfd11d42174517e1933a0a5e74` |
 
 ![Tumbling blocks](tumbling-blocks.svg)
 ![Pyramid field](pyramid-field.svg)

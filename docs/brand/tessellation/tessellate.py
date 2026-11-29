@@ -61,12 +61,10 @@ def tumbling_blocks():
     hexa = [P(0, 0, 2, 0), P(0, -1, 1, 0), P(0, -1, -1, 0), P(0, 0, -2, 0), P(0, 1, -1, 0), P(0, 1, 1, 0)]
     tiles = []
     for i, j, c in lattice(8, P(0, 2, 0, 0), P(0, 1, 3, 0)):
-        ring = (abs(i) + abs(j) + abs(i + j)) // 2
-        tone = 'blue' if ring % 3 == 0 else 'yellow'
         h = [padd(c, p) for p in hexa]
-        tiles += [(f'cube-{tone}-top', [padd(c, o), h[5], h[0], h[1]][::-1]),
-                  (f'cube-{tone}-left', [padd(c, o), h[3], h[4], h[5]][::-1]),
-                  (f'cube-{tone}-right', [padd(c, o), h[1], h[2], h[3]][::-1])]
+        tiles += [('cube-top', [padd(c, o), h[5], h[0], h[1]][::-1]),
+                  ('cube-left', [padd(c, o), h[3], h[4], h[5]][::-1]),
+                  ('cube-right', [padd(c, o), h[1], h[2], h[3]][::-1])]
     return 2, tiles
 
 
@@ -76,10 +74,10 @@ def pyramid_field():
     # Edge 2: each coordinate below is doubled once more.
     for i, j, o in lattice(7, P(4, 0, 0, 0), P(2, 0, 0, 2)):
         q = lambda ax, ay, by: padd(o, P(2 * ax, 0, 2 * ay, 2 * by))
-        tiles += [('pyramid-red-light', [q(0, 0, 0), q(1, 0, 0), q(1, 0, 1)]),
-                  ('pyramid-red-dark', [q(1, 0, 0), q(2, 0, 0), q(1, 0, 1)]),
-                  ('pyramid-blue-dark', [q(2, 0, 0), q(2, 0, 1), q(1, 0, 1)]),
-                  ('pyramid-blue-light', [q(2, 0, 0), q(3, 0, 1), q(2, 0, 1)])]
+        tiles += [('pyramid-up-light', [q(0, 0, 0), q(1, 0, 0), q(1, 0, 1)]),
+                  ('pyramid-up-dark', [q(1, 0, 0), q(2, 0, 0), q(1, 0, 1)]),
+                  ('pyramid-down-dark', [q(2, 0, 0), q(2, 0, 1), q(1, 0, 1)]),
+                  ('pyramid-down-light', [q(2, 0, 0), q(3, 0, 1), q(2, 0, 1)])]
     return 2, tiles
 
 
@@ -91,10 +89,10 @@ def pythagorean_cubes():
         q = lambda x, y: padd(o, s(x, y))
         a, b, c, d = q(0, 0), q(4, 0), q(4, 4), q(0, 4)  # outer square, side 2
         e, f, g, h = q(1, 1), q(3, 1), q(3, 3), q(1, 3)  # inner square, side 1
-        tiles += [('cube-blue-top', [e, f, g, h]), ('cube-blue-face-s', [a, b, f, e]),
-                  ('cube-blue-face-e', [b, c, g, f]), ('cube-blue-face-n', [c, d, h, g]),
-                  ('cube-blue-face-w', [d, a, e, h]),
-                  ('cube-yellow-top', [q(4, 0), q(6, 0), q(6, 2), q(4, 2)])]
+        tiles += [('bevel-top', [e, f, g, h]), ('bevel-s', [a, b, f, e]),
+                  ('bevel-e', [b, c, g, f]), ('bevel-n', [c, d, h, g]),
+                  ('bevel-w', [d, a, e, h]),
+                  ('square', [q(4, 0), q(6, 0), q(6, 2), q(4, 2)])]
     return 2, tiles
 
 
@@ -124,19 +122,19 @@ def prism_rows():
         y2 = zadd(y1, (0, 1))
         for m in range(-8, 9):
             x = 2 * m + k  # the rows shift by half an edge per band
-            sq = 'cube-blue-top' if (m + k) % 2 else 'cube-blue-left'
+            sq = 'square-light' if (m + k) % 2 else 'square-mid'
             tiles.append((sq, [((x, 0), y0), ((x + 2, 0), y0), ((x + 2, 0), y1), ((x, 0), y1)]))
-            tiles.append(('prism-red-light', [((x, 0), y1), ((x + 2, 0), y1), ((x + 1, 0), y2)]))
-            tiles.append(('prism-red-dark', [((x + 1, 0), y2), ((x + 2, 0), y1), ((x + 3, 0), y2)]))
+            tiles.append(('prism-up', [((x, 0), y1), ((x + 2, 0), y1), ((x + 1, 0), y2)]))
+            tiles.append(('prism-down', [((x + 1, 0), y2), ((x + 2, 0), y1), ((x + 3, 0), y2)]))
     return 2, tiles
 
 
 PATTERNS = {
-    'tumbling-blocks': (tumbling_blocks, 'Cube', 'Isometric cubes, three rhombi each, in rings of Uno blue'),
-    'pyramid-field': (pyramid_field, 'Pyramid', 'Triangles split down the middle: red pyramids up, blue pyramids down'),
-    'pythagorean-cubes': (pythagorean_cubes, 'Cube', 'Pythagorean tiling of bevelled blue cubes and small yellow squares'),
+    'tumbling-blocks': (tumbling_blocks, 'Cube', 'Isometric cubes, each three rhombi in light, mid and deep blue'),
+    'pyramid-field': (pyramid_field, 'Pyramid', 'Triangles split down the middle into two lit faces: light pyramids up, deep pyramids down'),
+    'pythagorean-cubes': (pythagorean_cubes, 'Cube', 'Pythagorean tiling of bevelled cubes and small pale squares'),
     'truchet-spheres': (truchet_spheres, 'Sphere', 'Quarter discs on a square grid; BLAKE3 picks each diagonal and circles emerge'),
-    'prism-rows': (prism_rows, 'Prism and cube', 'Elongated triangular tiling: rows of blue squares between rows of red triangles'),
+    'prism-rows': (prism_rows, 'Prism and cube', 'Elongated triangular tiling: rows of pale squares between rows of deeper triangles'),
 }
 
 
@@ -416,17 +414,17 @@ def blake3(data):
 
 
 # Rendering. Strokes match their fills so antialiasing leaves no seams.
+# One hue: the Uno blue tones of the brand shapes, light to deep.
+B0, B1, B2, B3, B4, B5 = ('rgb(214,234,255)', 'rgb(138,203,255)', 'rgb(49,158,255)',
+                          'rgb(0,103,237)', 'rgb(0,82,192)', 'rgb(0,56,140)')
 FILLS = {
-    'cube-yellow-top': 'rgb(255,237,114)', 'cube-yellow-left': 'rgb(246,213,46)', 'cube-yellow-right': 'rgb(237,188,23)',
-    'cube-blue-top': 'rgb(138,203,255)', 'cube-blue-left': 'rgb(49,158,255)', 'cube-blue-right': 'rgb(0,82,192)',
-    'cube-blue-face-s': 'rgb(0,82,192)', 'cube-blue-face-e': 'rgb(0,103,237)',
-    'cube-blue-face-n': 'rgb(49,158,255)', 'cube-blue-face-w': 'rgb(0,92,214)',
-    'pyramid-red-light': 'rgb(255,101,82)', 'pyramid-red-dark': 'rgb(239,60,60)',
-    'pyramid-blue-light': 'rgb(49,158,255)', 'pyramid-blue-dark': 'rgb(0,82,192)',
-    'prism-red-light': 'rgb(255,101,82)', 'prism-red-dark': 'rgb(239,60,60)',
-    'truchet-0': 'rgb(0,103,237)', 'truchet-1': 'rgb(0,103,237)',
+    'cube-top': B1, 'cube-left': B2, 'cube-right': B4,
+    'pyramid-up-light': B1, 'pyramid-up-dark': B3, 'pyramid-down-light': B2, 'pyramid-down-dark': B5,
+    'bevel-top': B1, 'bevel-s': B5, 'bevel-e': B4, 'bevel-n': B2, 'bevel-w': B3, 'square': B0,
+    'square-light': B0, 'square-mid': B1, 'prism-up': B3, 'prism-down': B4,
+    'truchet-0': B3, 'truchet-1': B3,
 }
-SPHERE = ('rgb(0,103,237)', 'rgb(138,203,255)')  # by corner parity
+SPHERE = (B3, B1)  # by corner parity
 
 
 def svg(name, d, tiles, digest):
