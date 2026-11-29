@@ -47,6 +47,12 @@
 //! `error` at the attestation level covers read/decode/subject-mismatch
 //! failures (in which case `signatures` is empty); `error` at the
 //! top level is set whenever `ok` is `false`.
+//!
+//! In a shallow repository a commit that the store does not hold lies
+//! beyond the boundary. Its attestations are checked as usual, but the
+//! report says the commit is beyond the shallow boundary instead of calling
+//! it verified, and the JSON object carries `"beyond_shallow_boundary":
+//! true` (SPEC-SHALLOW §6).
 
 use std::io::Write;
 
@@ -89,7 +95,7 @@ struct Args {
     format: VerifyAttestFormat,
 }
 
-fn emit_json(commit: &Hash, ok: bool, error: Option<&str>, atts: &[Checked]) {
+fn emit_json(commit: &Hash, ok: bool, error: Option<&str>, atts: &[Checked], beyond: bool) {
     let mut items = Vec::with_capacity(atts.len());
     for a in atts {
         let mut obj = JsonObject::new();
@@ -118,9 +124,25 @@ fn emit_json(commit: &Hash, ok: bool, error: Option<&str>, atts: &[Checked]) {
     top.field_bool("ok", ok)
         .field_hash("commit", commit)
         .field_opt_str("error", error)
+        .field_bool("beyond_shallow_boundary", beyond)
         .field_raw("attestations", &format!("[{}]", items.join(",")));
     let mut stdout = std::io::stdout().lock();
     let _ = writeln!(stdout, "{}", top.finish());
+}
+
+/// Whether `commit` lies beyond the shallow boundary: the repository is
+/// shallow and its store does not hold the commit.
+fn beyond_shallow_boundary(
+    layout: &kit_core::layout::RepoLayout,
+    commit: &Hash,
+) -> Result<bool, String> {
+    let boundary = kit_core::shallow::read(layout).map_err(|e| format!("shallow record: {e}"))?;
+    if boundary.is_empty() {
+        return Ok(false);
+    }
+    let store =
+        kit_core::store::ObjectStore::open(layout).map_err(|e| format!("open store: {e}"))?;
+    Ok(!store.contains(commit))
 }
 
 /// Print a library error and give its exit code.
@@ -165,6 +187,13 @@ pub fn run(args: &[String]) -> u8 {
         Err(e) => return library_error(e),
     };
 
+    // A commit that a shallow repository does not hold lies beyond its
+    // boundary: its attestations are checked, the commit is not.
+    let beyond = match beyond_shallow_boundary(&layout, &commit_hash) {
+        Ok(beyond) => beyond,
+        Err(msg) => return emit_err(&msg, exit::DATAERR),
+    };
+
     // --- Build Registry. --------------------------------------------
     //
     // Trust-roots default to the **user-scoped** path
@@ -191,7 +220,7 @@ pub fn run(args: &[String]) -> u8 {
     // wrapper that also prints the JSON envelope when requested.
     let err = |msg: &str, code: u8| -> u8 {
         if json {
-            emit_json(&commit_hash, false, Some(msg), &[]);
+            emit_json(&commit_hash, false, Some(msg), &[], beyond);
         }
         emit_err(msg, code)
     };
@@ -237,7 +266,7 @@ pub fn run(args: &[String]) -> u8 {
         let _ = writeln!(report, "{msg}");
         drop(report);
         if json {
-            emit_json(&commit_hash, false, Some(&msg), &[]);
+            emit_json(&commit_hash, false, Some(&msg), &[], beyond);
         }
         return exit::GENERAL_ERROR;
     }
@@ -249,6 +278,13 @@ pub fn run(args: &[String]) -> u8 {
         hash_mod::to_hex(&commit_hash)
     );
 
+    if beyond {
+        let _ = writeln!(
+            report,
+            "  commit {} is beyond the shallow boundary: its attestations are checked below, the commit and its history are not here",
+            hash_mod::to_hex(&commit_hash)
+        );
+    }
     for item in &checked {
         write_report(&mut report, item, filter);
     }
@@ -259,11 +295,18 @@ pub fn run(args: &[String]) -> u8 {
     drop(report);
     if all_ok {
         if json {
-            emit_json(&commit_hash, true, None, &checked);
+            emit_json(&commit_hash, true, None, &checked, beyond);
         }
         {
             let mut stderr = std::io::stderr().lock();
-            let _ = writeln!(stderr, "ok: at least one attestation verified");
+            if beyond {
+                let _ = writeln!(
+                    stderr,
+                    "ok: at least one attestation has a trusted signature; the commit it names is beyond the shallow boundary and is not verified"
+                );
+            } else {
+                let _ = writeln!(stderr, "ok: at least one attestation verified");
+            }
         }
         exit::OK
     } else {
@@ -273,6 +316,7 @@ pub fn run(args: &[String]) -> u8 {
                 false,
                 Some("no matching attestation has a trusted signature"),
                 &checked,
+                beyond,
             );
         }
         {
