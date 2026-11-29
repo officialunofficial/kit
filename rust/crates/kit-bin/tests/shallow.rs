@@ -247,5 +247,30 @@ fn git_export_refuses_a_shallow_repository() {
     let out = repo.run(&["git", "export", mirror.to_str().unwrap()]);
     assert!(!out.status.success(), "a shallow export must not run");
     assert!(stderr(&out).contains("shallow"), "{}", stderr(&out));
-    assert!(!mirror.exists(), "the refusal comes before the mirror exists");
+    assert!(
+        !mirror.exists(),
+        "the refusal comes before the mirror exists"
+    );
+}
+
+#[test]
+fn blame_credits_a_line_older_than_the_boundary_to_the_boundary_commit() {
+    let repo = Repo::new();
+    for i in 1..=5 {
+        repo.commit_file("f.txt", format!("keep\n{i}\n").as_bytes(), &format!("c{i}"));
+    }
+    let ids: Vec<String> = (1..=5)
+        .map(|i| rev(&repo, &format!("HEAD~{}", 5 - i)))
+        .collect();
+    write_record(&repo, &[&ids[2]]);
+    repo.ok(&["gc", "--grace-secs", "0"]);
+    let text = stdout(&repo.ok(&["blame", "f.txt"]));
+    let first = text.lines().next().unwrap();
+    assert!(first.starts_with(&ids[2][..12]), "{text}");
+    assert!(
+        text.lines().nth(1).unwrap().starts_with(&ids[4][..12]),
+        "{text}"
+    );
+    let porcelain = stdout(&repo.ok(&["blame", "--porcelain", "f.txt"]));
+    assert!(porcelain.lines().any(|l| l == "boundary"), "{porcelain}");
 }
