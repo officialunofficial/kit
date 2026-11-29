@@ -66,3 +66,9 @@ when replacing assets.
 
 [Favicons and social cards](WEB.md) includes a proportional kit favicon, an Uno-blue
 Open Graph example, source rendering code, and page metadata guidance.
+
+## Tessellation
+
+[The primary-solid tessellation](tessellation/README.md) tiles the plane with
+the pyramid, cube, cylinder and sphere plans. A script verifies it with exact
+arithmetic and prints its BLAKE3 digest.
