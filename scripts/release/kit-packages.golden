@@ -6,6 +6,7 @@
 adler2
 aead
 aes
+aho-corasick
 anstyle
 arrayvec
 async-broadcast
@@ -184,6 +185,9 @@ quote
 rand_core
 rayon
 rayon-core
+regex
+regex-automata
+regex-syntax
 reqwest
 rfc6979
 ring
