@@ -1,50 +1,62 @@
-"""Tests for tessellate.py: the verifier accepts the tiling and rejects broken ones."""
+"""Tests for tessellate.py: every pattern verifies and broken patterns fail."""
 import unittest
 
 import tessellate as t
 
 
-class Tessellation(unittest.TestCase):
+class Tessellations(unittest.TestCase):
     def setUp(self):
-        self.data = t.encode(t.generate())
-        self.tiles, self.circles = t.decode(self.data)
+        self.built = {name: t.build(name) for name in t.PATTERNS}
 
-    def test_tiling_verifies(self):
-        report = t.verify(self.tiles, self.circles)
-        self.assertEqual(report['tiles'], 145)
-        self.assertEqual(report['inner_vertices'], 114)
+    def test_every_pattern_verifies(self):
+        for name, (d, tiles) in self.built.items():
+            with self.subTest(name):
+                t.verify(name, d, tiles)
 
     def test_encoding_round_trips(self):
-        self.assertEqual(t.encode(self.tiles), self.data)
+        for name, (d, tiles) in self.built.items():
+            with self.subTest(name):
+                data = t.encode(name, d, tiles)
+                self.assertEqual(t.encode(*t.decode(data)), data)
 
     def test_overlap_is_rejected(self):
-        kind, poly = self.tiles[0]
-        shifted = [(x + t.Q(t.F(1, 2)), y) for x, y in poly]
-        with self.assertRaises(AssertionError):
-            t.verify(self.tiles + [(kind, shifted)], self.circles)
+        for name, (d, tiles) in self.built.items():
+            with self.subTest(name):
+                fill, poly = tiles[len(tiles) // 2]
+                moved = [t.padd(p, t.P(1, 0, 0, 0)) for p in poly]
+                with self.assertRaisesRegex(AssertionError, 'overlap'):
+                    t.verify(name, d, tiles + [(fill, moved)])
 
     def test_gap_is_rejected(self):
-        # Removing an inner hexagon leaves a hole, so the boundary has two cycles.
-        i = next(i for i, (k, p) in enumerate(self.tiles)
-                 if k == 'hexagon' and t.centroid(p) == (t.ZERO, t.ZERO))
-        tiles = self.tiles[:i] + self.tiles[i + 1:]
-        circles = [c for c in self.circles if c != (t.ZERO, t.ZERO)]
-        with self.assertRaises(AssertionError):
-            t.verify(tiles, circles)
+        for name, (d, tiles) in self.built.items():
+            with self.subTest(name):
+                k = len(tiles) // 2
+                with self.assertRaisesRegex(AssertionError, 'gap'):
+                    t.verify(name, d, tiles[:k] + tiles[k + 1:])
 
-    def test_irregular_tile_is_rejected(self):
-        kind, poly = self.tiles[0]
-        poly = [(x * t.Q(2), y * t.Q(2)) for x, y in poly]
-        with self.assertRaises(AssertionError):
-            t.verify([(kind, poly)] + self.tiles[1:], self.circles)
+    def test_shrunk_tile_leaves_a_gap(self):
+        name = 'tumbling-blocks'
+        d, tiles = self.built[name]
+        fill, poly = tiles[len(tiles) // 2]
+        shrunk = poly[:3]  # a triangle in place of a rhombus leaves half of it open
+        tiles = tiles[:len(tiles) // 2] + [(fill, shrunk)] + tiles[len(tiles) // 2 + 1:]
+        with self.assertRaisesRegex(AssertionError, 'gap'):
+            t.verify(name, d, tiles)
 
-    def test_missing_circle_is_rejected(self):
-        with self.assertRaises(AssertionError):
-            t.verify(self.tiles, self.circles[1:])
+    def test_truchet_cells_follow_blake3(self):
+        d, tiles = self.built['truchet-spheres']
+        fill, poly = tiles[0]
+        flipped = ('truchet-1' if fill == 'truchet-0' else 'truchet-0', poly)
+        with self.assertRaisesRegex(AssertionError, 'BLAKE3'):
+            t.verify('truchet-spheres', d, [flipped] + tiles[1:])
 
     def test_non_canonical_bytes_are_rejected(self):
-        for bad in (self.data + b'\n', self.data.replace(b'r2=3/4', b'r2=1', 1),
-                    self.data.replace(b'edge 1', b'edge 2'), b'\n'.join(self.data.split(b'\n')[::-1])):
+        d, tiles = self.built['prism-rows']
+        data = t.encode('prism-rows', d, tiles)
+        lines = data.split(b'\n')
+        for bad in (data + b'\n', data.replace(b'frame 10', b'frame 12'),
+                    data.replace(b'name prism-rows', b'name unknown'),
+                    b'\n'.join(lines[:4] + lines[4:-1][::-1] + [b''])):
             with self.assertRaises(ValueError):
                 t.decode(bad)
 

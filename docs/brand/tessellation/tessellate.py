@@ -1,303 +1,354 @@
-"""Build and verify the kit primary-solid tessellation.
+"""Build and verify the kit tessellations.
 
-The tiling is the rhombitrihexagonal tiling 3.4.6.4 with unit edges. Each
-triangle is the plan of a pyramid, each square the plan of a cube, and each
-hexagon the plan of a cylinder plinth with a sphere resting in it. A circle
-cannot tile the plane, so each circle is the incircle of its hexagon.
+Each tessellation fills a square frame with no gap and no overlap. Every
+coordinate lies in Z[sqrt 3] after one scale factor, so the verifier uses
+exact integer arithmetic and no floating-point tolerance.
 
-Every coordinate lies in Q(sqrt 3). The verifier uses exact arithmetic in that
-field, so no check depends on a floating-point tolerance.
-
-    python3 tessellate.py          write tiling.txt and tessellation.svg
+    python3 tessellate.py          write <name>.txt and <name>.svg for each pattern
     python3 tessellate.py --check  verify the committed files, write nothing
 
-The digest is BLAKE3 over the bytes of tiling.txt. `b3sum tiling.txt` gives the
-same value. This file implements BLAKE3 with the standard library only.
+The digest of a pattern is BLAKE3 over the bytes of its .txt file. `b3sum`
+gives the same value. This file implements BLAKE3 with the standard library.
 """
-from fractions import Fraction as F
 from pathlib import Path
+import math
 import sys
 
 ROOT = Path(__file__).resolve().parent
-HEADER = 'kit-tessellation v1\ntiling 3.4.6.4\nedge 1\nunits (a+b*sqrt3)/2\n'
-RADIUS = 7  # Keep tiles whose centroid lies within this distance of the origin.
+FRAME = 5  # Each frame is the square [-5, 5] x [-5, 5] in edge units.
 
 
-# Exact numbers a + b*sqrt(3) with rational a and b.
-class Q:
-    __slots__ = ('a', 'b')
-
-    def __init__(self, a, b=0):
-        self.a, self.b = F(a), F(b)
-
-    def __add__(s, o): return Q(s.a + o.a, s.b + o.b)
-    def __sub__(s, o): return Q(s.a - o.a, s.b - o.b)
-    def __neg__(s): return Q(-s.a, -s.b)
-    def __mul__(s, o): return Q(s.a * o.a + 3 * s.b * o.b, s.a * o.b + s.b * o.a)
-    def __eq__(s, o): return s.a == o.a and s.b == o.b
-    def __hash__(s): return hash((s.a, s.b))
-    def __lt__(s, o): return (s - o).sign() < 0
-    def __le__(s, o): return (s - o).sign() <= 0
-
-    def sign(s):
-        sa, sb = (s.a > 0) - (s.a < 0), (s.b > 0) - (s.b < 0)
-        if sa == sb or sb == 0:
-            return sa
-        if sa == 0:
-            return sb
-        # Opposite signs: compare a^2 with 3 b^2.
-        d = s.a * s.a - 3 * s.b * s.b
-        return sa if d > 0 else -sa if d < 0 else 0
-
-    def half(s): return Q(s.a / 2, s.b / 2)
-    def __float__(s): return float(s.a) + float(s.b) * 3 ** 0.5
-
-    def enc(s):
-        # Twice the value, as the integer pair "a,b". Every coordinate here
-        # has integer halves; encoding fails closed otherwise.
-        a, b = 2 * s.a, 2 * s.b
-        if a.denominator != 1 or b.denominator != 1:
-            raise ValueError('coordinate outside (1/2)Z[sqrt3]')
-        return f'{a.numerator},{b.numerator}'
+# Exact numbers a + b*sqrt(3) with integer a and b, stored as tuples.
+def zadd(x, y): return (x[0] + y[0], x[1] + y[1])
+def zsub(x, y): return (x[0] - y[0], x[1] - y[1])
+def zmul(x, y): return (x[0] * y[0] + 3 * x[1] * y[1], x[0] * y[1] + x[1] * y[0])
 
 
-ZERO, ONE, R3 = Q(0), Q(1), Q(0, 1)
-HALF, H3 = Q(F(1, 2)), Q(0, F(1, 2))  # 1/2 and sqrt(3)/2
+def zsign(x):
+    a, b = x
+    sa, sb = (a > 0) - (a < 0), (b > 0) - (b < 0)
+    if sa == sb or sb == 0:
+        return sa
+    if sa == 0:
+        return sb
+    d = a * a - 3 * b * b  # opposite signs: compare a^2 with 3 b^2
+    return sa if d > 0 else -sa if d < 0 else 0
 
 
-def rot(p, k):
-    """Rotate point p by k * 60 degrees about the origin."""
-    x, y = p
-    for _ in range(k % 6):
-        x, y = HALF * x - H3 * y, H3 * x + HALF * y
-    return (x, y)
+def zlt(x, y): return zsign(zsub(x, y)) < 0
+def zf(x): return x[0] + x[1] * math.sqrt(3)  # pruning and drawing only
 
 
-def add(p, q): return (p[0] + q[0], p[1] + q[1])
-def sub(p, q): return (p[0] - q[0], p[1] - q[1])
-def cross(p, q): return p[0] * q[1] - p[1] * q[0]
-def dot(p, q): return p[0] * q[0] + p[1] * q[1]
+def padd(p, q): return (zadd(p[0], q[0]), zadd(p[1], q[1]))
+def psub(p, q): return (zsub(p[0], q[0]), zsub(p[1], q[1]))
+def cross(p, q): return zsub(zmul(p[0], q[1]), zmul(p[1], q[0]))
+def dot(p, q): return zadd(zmul(p[0], q[0]), zmul(p[1], q[1]))
+def P(ax, bx, ay, by): return ((ax, bx), (ay, by))
+def scale(p, k): return ((p[0][0] * k, p[0][1] * k), (p[1][0] * k, p[1][1] * k))
 
 
-# Hexagon centers form a triangular lattice with spacing 1 + sqrt3.
-A1 = (ONE + R3, ZERO)
-A2 = rot(A1, 1)
-HEX = [rot((ZERO, -ONE), k) for k in range(6)]  # pointy top, circumradius 1
-SQUARE = [(H3, -HALF), (H3 + ONE, -HALF), (H3 + ONE, HALF), (H3, HALF)]
-TRI_UP = [(H3, HALF), (ONE + H3, HALF), add(A2, (ZERO, -ONE))]
-TRI_DOWN = [(H3, -HALF), (ONE + H3, -HALF), add(sub(A1, A2), (ZERO, ONE))]
+# Patterns. A generator returns (scale, tiles); a tile is (fill, polygon) and a
+# point ((a, b), (c, d)) stands for ((a + b sqrt3) / scale, (c + d sqrt3) / scale).
+def lattice(n, u, v):
+    for i in range(-n, n + 1):
+        for j in range(-n, n + 1):
+            yield i, j, padd(scale(u, i), scale(v, j))
 
 
-def centroid(poly):
-    sx, sy = ZERO, ZERO
-    for x, y in poly:
-        sx, sy = sx + x, sy + y
-    inv = Q(F(1, len(poly)))
-    return (sx * inv, sy * inv)
-
-
-def generate(radius=RADIUS):
-    r2 = Q(radius * radius)
+def tumbling_blocks():
+    """Cubes in true isometric: three rhombi make each hexagon."""
+    o = P(0, 0, 0, 0)
+    hexa = [P(0, 0, 2, 0), P(0, -1, 1, 0), P(0, -1, -1, 0), P(0, 0, -2, 0), P(0, 1, -1, 0), P(0, 1, 1, 0)]
     tiles = []
-    for i in range(-radius, radius + 1):
-        for j in range(-radius, radius + 1):
-            o = add((A1[0] * Q(i), A1[1] * Q(i)), (A2[0] * Q(j), A2[1] * Q(j)))
-            protos = [('hexagon', HEX)]
-            protos += [('square', [rot(p, k) for p in SQUARE]) for k in range(3)]
-            protos += [('triangle', TRI_UP), ('triangle', TRI_DOWN)]
-            for kind, poly in protos:
-                poly = [add(o, p) for p in poly]
-                c = centroid(poly)
-                if dot(c, c) <= r2:
-                    tiles.append((kind, poly))
-    return tiles
+    for i, j, c in lattice(8, P(0, 2, 0, 0), P(0, 1, 3, 0)):
+        ring = (abs(i) + abs(j) + abs(i + j)) // 2
+        tone = 'blue' if ring % 3 == 0 else 'yellow'
+        h = [padd(c, p) for p in hexa]
+        tiles += [(f'cube-{tone}-top', [padd(c, o), h[5], h[0], h[1]][::-1]),
+                  (f'cube-{tone}-left', [padd(c, o), h[3], h[4], h[5]][::-1]),
+                  (f'cube-{tone}-right', [padd(c, o), h[1], h[2], h[3]][::-1])]
+    return 2, tiles
+
+
+def pyramid_field():
+    """Equilateral triangles split down the middle: red pyramids up, blue down."""
+    tiles = []
+    # Edge 2: each coordinate below is doubled once more.
+    for i, j, o in lattice(7, P(4, 0, 0, 0), P(2, 0, 0, 2)):
+        q = lambda ax, ay, by: padd(o, P(2 * ax, 0, 2 * ay, 2 * by))
+        tiles += [('pyramid-red-light', [q(0, 0, 0), q(1, 0, 0), q(1, 0, 1)]),
+                  ('pyramid-red-dark', [q(1, 0, 0), q(2, 0, 0), q(1, 0, 1)]),
+                  ('pyramid-blue-dark', [q(2, 0, 0), q(2, 0, 1), q(1, 0, 1)]),
+                  ('pyramid-blue-light', [q(2, 0, 0), q(3, 0, 1), q(2, 0, 1)])]
+    return 2, tiles
+
+
+def pythagorean_cubes():
+    """Pythagorean tiling of 2x2 and 1x1 squares; each large square is a bevelled cube."""
+    tiles = []
+    s = lambda x, y: P(x, 0, y, 0)
+    for i, j, o in lattice(8, s(4, 2), s(-2, 4)):
+        q = lambda x, y: padd(o, s(x, y))
+        a, b, c, d = q(0, 0), q(4, 0), q(4, 4), q(0, 4)  # outer square, side 2
+        e, f, g, h = q(1, 1), q(3, 1), q(3, 3), q(1, 3)  # inner square, side 1
+        tiles += [('cube-blue-top', [e, f, g, h]), ('cube-blue-face-s', [a, b, f, e]),
+                  ('cube-blue-face-e', [b, c, g, f]), ('cube-blue-face-n', [c, d, h, g]),
+                  ('cube-blue-face-w', [d, a, e, h]),
+                  ('cube-yellow-top', [q(4, 0), q(6, 0), q(6, 2), q(4, 2)])]
+    return 2, tiles
+
+
+def truchet_spheres():
+    """Unit squares, each with quarter discs on two opposite corners.
+
+    The diagonal of each cell comes from BLAKE3, so anyone can recompute it.
+    """
+    tiles = []
+    for i in range(-FRAME, FRAME):
+        for j in range(-FRAME, FRAME):
+            fill = f'truchet-{truchet_bit(i, j)}'
+            tiles.append((fill, [P(i, 0, j, 0), P(i + 1, 0, j, 0), P(i + 1, 0, j + 1, 0), P(i, 0, j + 1, 0)]))
+    return 1, tiles
+
+
+def truchet_bit(i, j):
+    return int(blake3(f'kit truchet {i} {j}'.encode())[:2], 16) & 1
+
+
+def prism_rows():
+    """Elongated triangular tiling 3.3.3.4.4: rows of squares between rows of triangles."""
+    tiles = []
+    for k in range(-6, 7):
+        y0 = (2 * k, k)  # k * (1 + sqrt3/2), doubled
+        y1 = zadd(y0, (2, 0))
+        y2 = zadd(y1, (0, 1))
+        for m in range(-8, 9):
+            x = 2 * m + k  # the rows shift by half an edge per band
+            sq = 'cube-blue-top' if (m + k) % 2 else 'cube-blue-left'
+            tiles.append((sq, [((x, 0), y0), ((x + 2, 0), y0), ((x + 2, 0), y1), ((x, 0), y1)]))
+            tiles.append(('prism-red-light', [((x, 0), y1), ((x + 2, 0), y1), ((x + 1, 0), y2)]))
+            tiles.append(('prism-red-dark', [((x + 1, 0), y2), ((x + 2, 0), y1), ((x + 3, 0), y2)]))
+    return 2, tiles
+
+
+PATTERNS = {
+    'tumbling-blocks': (tumbling_blocks, 'Cube', 'Isometric cubes, three rhombi each, in rings of Uno blue'),
+    'pyramid-field': (pyramid_field, 'Pyramid', 'Triangles split down the middle: red pyramids up, blue pyramids down'),
+    'pythagorean-cubes': (pythagorean_cubes, 'Cube', 'Pythagorean tiling of bevelled blue cubes and small yellow squares'),
+    'truchet-spheres': (truchet_spheres, 'Sphere', 'Quarter discs on a square grid; BLAKE3 picks each diagonal and circles emerge'),
+    'prism-rows': (prism_rows, 'Prism and cube', 'Elongated triangular tiling: rows of blue squares between rows of red triangles'),
+}
+
+
+def frame_poly(f):
+    return [P(-f, 0, -f, 0), P(f, 0, -f, 0), P(f, 0, f, 0), P(-f, 0, f, 0)]
+
+
+def build(name):
+    gen = PATTERNS[name][0]
+    d, tiles = gen()
+    f = FRAME * d
+    box = frame_poly(f)
+    keep = [(fill, canon_poly(poly)) for fill, poly in tiles if not disjoint(poly, box)]
+    return d, keep
 
 
 # Canonical text form.
+def area2(poly):
+    s = (0, 0)
+    for i in range(len(poly)):
+        s = zadd(s, cross(poly[i], poly[(i + 1) % len(poly)]))
+    return s
+
+
 def canon_poly(poly):
-    if area2(poly).sign() < 0:
+    if zsign(area2(poly)) < 0:
         poly = poly[::-1]
-    # Start at the lowest vertex, then the leftmost among the lowest.
     best = 0
     for i in range(1, len(poly)):
-        y, x = poly[i][1], poly[i][0]
-        by, bx = poly[best][1], poly[best][0]
-        if y < by or (y == by and x < bx):
+        (x, y), (bx, by) = poly[i], poly[best]
+        if zlt(y, by) or (y == by and zlt(x, bx)):
             best = i
     return poly[best:] + poly[:best]
 
 
-def encode(tiles):
-    lines = []
-    for kind, poly in tiles:
-        poly = canon_poly(poly)
-        lines.append(kind + ' ' + ' '.join(f'{x.enc()};{y.enc()}' for x, y in poly))
-        if kind == 'hexagon':
-            cx, cy = centroid(poly)
-            lines.append(f'circle {cx.enc()};{cy.enc()} r2=3/4')
-    return (HEADER + '\n'.join(sorted(lines)) + '\n').encode()
+def key(p): return f'{p[0][0]},{p[0][1]};{p[1][0]},{p[1][1]}'
 
 
-def parse_q(text):
-    a, b = text.split(',')
-    if str(int(a)) != a or str(int(b)) != b:
-        raise ValueError(f'non-canonical number {text!r}')
-    return Q(F(int(a), 2), F(int(b), 2))
+def header(name, d):
+    return f'kit-tessellation v1\nname {name}\nunits (a+b*sqrt3)/{d}\nframe {FRAME * d}\n'
+
+
+def encode(name, d, tiles):
+    lines = sorted(fill + ' ' + ' '.join(key(p) for p in canon_poly(poly)) for fill, poly in tiles)
+    return (header(name, d) + '\n'.join(lines) + '\n').encode()
+
+
+def parse_int(s):
+    if not s or str(int(s)) != s:
+        raise ValueError(f'non-canonical integer {s!r}')
+    return int(s)
+
+
+def parse_point(s):
+    x, y = s.split(';')
+    (a, b), (c, e) = x.split(','), y.split(',')
+    return ((parse_int(a), parse_int(b)), (parse_int(c), parse_int(e)))
 
 
 def decode(data):
     text = data.decode('ascii')
-    if not text.startswith(HEADER) or not text.endswith('\n'):
+    lines = text.split('\n')
+    if len(lines) < 6 or lines[0] != 'kit-tessellation v1' or lines[-1] != '':
         raise ValueError('bad header or trailer')
-    body = text[len(HEADER):-1].split('\n')
+    name = lines[1].removeprefix('name ')
+    if name not in PATTERNS:
+        raise ValueError(f'unknown pattern {name!r}')
+    units, frame = lines[2], lines[3]
+    if not units.startswith('units (a+b*sqrt3)/'):
+        raise ValueError('bad units line')
+    d = parse_int(units.removeprefix('units (a+b*sqrt3)/'))
+    if frame != f'frame {FRAME * d}':
+        raise ValueError('bad frame line')
+    body = lines[4:-1]
     if body != sorted(body) or len(set(body)) != len(body):
         raise ValueError('lines are not sorted and unique')
-    tiles, circles = [], []
+    tiles = []
     for line in body:
-        kind, *rest = line.split(' ')
-        if kind == 'circle':
-            if len(rest) != 2 or rest[1] != 'r2=3/4':
-                raise ValueError(f'bad circle {line!r}')
-            x, y = rest[0].split(';')
-            circles.append((parse_q(x), parse_q(y)))
-            continue
-        sides = {'triangle': 3, 'square': 4, 'hexagon': 6}.get(kind)
-        if sides is None or len(rest) != sides:
-            raise ValueError(f'bad tile {line!r}')
-        poly = [tuple(parse_q(v) for v in p.split(';')) for p in rest]
-        tiles.append((kind, poly))
-    if encode(tiles) != data:
+        fill, *pts = line.split(' ')
+        if fill not in FILLS or len(pts) < 3:
+            raise ValueError(f'bad tile line {line[:40]!r}')
+        tiles.append((fill, [parse_point(p) for p in pts]))
+    if encode(name, d, tiles) != data:
         raise ValueError('encoding is not canonical')
-    return tiles, circles
+    return name, d, tiles
 
 
 # Exact verification.
-def area2(poly):
-    s = ZERO
-    for i in range(len(poly)):
-        s = s + cross(poly[i], poly[(i + 1) % len(poly)])
-    return s
-
-
-def check_regular(kind, poly):
-    """Unit edges and equal positive turns make a convex regular polygon."""
-    n = len(poly)
-    edges = [sub(poly[(i + 1) % n], poly[i]) for i in range(n)]
-    for e in edges:
-        assert dot(e, e) == ONE, f'{kind}: edge length is not 1'
-    turn = (cross(edges[0], edges[1]), dot(edges[0], edges[1]))
-    assert turn[0].sign() > 0, f'{kind}: not counterclockwise'
-    for i in range(n):
-        e, f = edges[i], edges[(i + 1) % n]
-        assert (cross(e, f), dot(e, f)) == turn, f'{kind}: unequal turns'
-    # n equal exterior turns of 360/n degrees: cos(360/n) is the dot product.
-    expect = {3: Q(F(-1, 2)), 4: ZERO, 6: HALF}[n]
-    assert turn[1] == expect, f'{kind}: wrong turn angle'
-
-
 def disjoint(p, q):
-    """Separating axis test: true when the interiors of convex p and q do not meet."""
+    """Separating axis test: true when the interiors of convex p and q do not meet.
+
+    A two-point polygon is a segment; then the test says whether the segment
+    stays out of the interior of the other polygon.
+    """
     for poly in (p, q):
         for i in range(len(poly)):
-            e = sub(poly[(i + 1) % len(poly)], poly[i])
-            axis = (-e[1], e[0])
+            e = psub(poly[(i + 1) % len(poly)], poly[i])
+            axis = ((-e[1][0], -e[1][1]), e[0])
             a = [dot(v, axis) for v in p]
             b = [dot(v, axis) for v in q]
-            if max(a) <= min(b) or max(b) <= min(a):
+            if not zlt(min(b, key=zf_key), max(a, key=zf_key)) or not zlt(min(a, key=zf_key), max(b, key=zf_key)):
                 return True
     return False
 
 
-def verify(tiles, circles):
-    report = {}
-    tiles = [(k, canon_poly(p)) for k, p in tiles]
-    for kind, poly in tiles:
-        check_regular(kind, poly)
-    report['tiles'] = len(tiles)
+class zf_key:
+    """Exact ordering key for min and max."""
+    __slots__ = ('v',)
+    def __init__(self, v): self.v = v
+    def __lt__(self, o): return zlt(self.v, o.v)
 
-    # No two tiles overlap. Bounding boxes prune pairs that cannot meet.
-    boxes = [(min(float(x) for x, _ in p), max(float(x) for x, _ in p),
-              min(float(y) for _, y in p), max(float(y) for _, y in p)) for _, p in tiles]
-    pairs = 0
-    for i in range(len(tiles)):
-        for j in range(i + 1, len(tiles)):
-            a, b = boxes[i], boxes[j]
-            # A margin keeps float pruning conservative; the test itself is exact.
-            if a[1] < b[0] - 1e-9 or b[1] < a[0] - 1e-9 or a[3] < b[2] - 1e-9 or b[3] < a[2] - 1e-9:
-                continue
-            pairs += 1
-            assert disjoint(tiles[i][1], tiles[j][1]), f'tiles {i} and {j} overlap'
-    report['overlap_pairs_tested'] = pairs
 
-    # Edge-to-edge: an inner edge appears once in each direction. A boundary
-    # edge appears once. The boundary edges form one closed cycle.
-    directed = {}
-    for t, (_, poly) in enumerate(tiles):
-        for i in range(len(poly)):
-            e = (poly[i], poly[(i + 1) % len(poly)])
-            assert e not in directed, 'directed edge used twice'
-            directed[e] = t
-    boundary = [e for e in directed if (e[1], e[0]) not in directed]
-    nxt = {}
-    for a, b in boundary:
-        assert a not in nxt, 'boundary touches itself at a vertex'
-        nxt[a] = b
-    start = boundary[0][0]
-    v, steps = start, 0
-    while True:
-        v = nxt[v]
-        steps += 1
-        if v == start:
-            break
-    assert steps == len(boundary), 'boundary is more than one cycle'
-    report['inner_edges'] = (len(directed) - len(boundary)) // 2
-    report['boundary_edges'] = len(boundary)
+def bbox(poly):
+    xs, ys = [zf(p[0]) for p in poly], [zf(p[1]) for p in poly]
+    return min(xs), max(xs), min(ys), max(ys)
 
-    # The tile areas add up to the area the boundary encloses.
-    loop = [start]
-    while nxt[loop[-1]] != start:
-        loop.append(nxt[loop[-1]])
-    tile_area = ZERO
+
+def near(a, b, m=1e-6):
+    return not (a[1] < b[0] - m or b[1] < a[0] - m or a[3] < b[2] - m or b[3] < a[2] - m)
+
+
+def on_segment(p, a, b):
+    """True when p lies strictly between a and b on the segment ab."""
+    ab, ap = psub(b, a), psub(p, a)
+    if cross(ab, ap) != (0, 0):
+        return False
+    t = dot(ap, ab)
+    return zsign(t) > 0 and zlt(t, dot(ab, ab))
+
+
+def verify(name, d, tiles):
+    report = {'tiles': len(tiles)}
+    f = FRAME * d
+    box = frame_poly(f)
+
+    # 1. Each tile is a strictly convex counterclockwise polygon.
+    for fill, poly in tiles:
+        n = len(poly)
+        for i in range(n):
+            a, b = poly[i], poly[(i + 1) % n]
+            for k in range(n):
+                if k not in (i, (i + 1) % n):
+                    assert zsign(cross(psub(b, a), psub(poly[k], a))) > 0, f'{fill}: not strictly convex'
+
+    # 2. No two tile interiors meet.
+    boxes = [bbox(p) for _, p in tiles]
+    grid = {}
+    for t, b in enumerate(boxes):
+        for gx in range(math.floor(b[0]), math.floor(b[1]) + 1):
+            for gy in range(math.floor(b[2]), math.floor(b[3]) + 1):
+                grid.setdefault((gx, gy), []).append(t)
+    pairs = set()
+    for cell in grid.values():
+        for x in range(len(cell)):
+            for y in range(x + 1, len(cell)):
+                i, j = cell[x], cell[y]
+                if (i, j) not in pairs and near(boxes[i], boxes[j]):
+                    pairs.add((i, j))
+                    assert disjoint(tiles[i][1], tiles[j][1]), f'tiles {i} and {j} overlap'
+    report['pairs_tested'] = len(pairs)
+
+    # 3. Split every edge at each tile vertex that lies on it, then match the
+    # pieces. An unmatched piece is part of the boundary of the union.
+    verts = {}
     for _, poly in tiles:
-        tile_area = tile_area + area2(poly)
-    assert tile_area == area2(loop), 'tile area differs from enclosed area'
-    report['area'] = f'{tile_area.a / 2} + {tile_area.b / 2}*sqrt3'
+        for p in poly:
+            verts.setdefault((math.floor(zf(p[0])), math.floor(zf(p[1]))), set()).add(p)
+    pieces = []
+    for _, poly in tiles:
+        for i in range(len(poly)):
+            a, b = poly[i], poly[(i + 1) % len(poly)]
+            bb = bbox([a, b])
+            inner = set()
+            for gx in range(math.floor(bb[0]), math.floor(bb[1]) + 1):
+                for gy in range(math.floor(bb[2]), math.floor(bb[3]) + 1):
+                    inner |= {p for p in verts.get((gx, gy), ()) if on_segment(p, a, b)}
+            ab = psub(b, a)
+            chain = [a] + sorted(inner, key=lambda p: zf_key(dot(psub(p, a), ab))) + [b]
+            pieces += [(chain[k], chain[k + 1]) for k in range(len(chain) - 1)]
+    directed = set()
+    for e in pieces:
+        assert e not in directed, 'an edge piece is used twice in one direction'
+        directed.add(e)
+    boundary = [e for e in directed if (e[1], e[0]) not in directed]
+    report['matched_pieces'] = (len(directed) - len(boundary)) // 2
 
-    # Every vertex off the boundary has the configuration 3.4.6.4.
-    fans = {}
-    for kind, poly in tiles:
-        for v in poly:
-            fans.setdefault(v, []).append(len(poly))
-    on_boundary = set(nxt)
-    inner = 0
-    for v, sides in fans.items():
-        if v in on_boundary:
-            continue
-        inner += 1
-        assert sorted(sides) == [3, 4, 4, 6], f'vertex configuration {sides}'
-        assert sum({3: 60, 4: 90, 6: 120}[n] for n in sides) == 360
-        # Around the vertex the two squares are not adjacent: walk the fan.
-        ring = []
-        for kind, poly in tiles:
-            if v in poly:
-                i = poly.index(v)
-                ring.append((poly[(i + 1) % len(poly)], poly[i - 1], len(poly)))
-        out = {r[0]: r for r in ring}
-        cur, order = ring[0], []
-        for _ in ring:
-            order.append(cur[2])
-            cur = out[cur[1]]
-        assert cur == ring[0], 'fan does not close'
-        rotations = [order[k:] + order[:k] for k in range(4)]
-        assert [3, 4, 6, 4] in rotations, f'vertex order {order}'
-    report['inner_vertices'] = inner
+    # 4. No boundary piece enters the open frame.
+    for a, b in boundary:
+        assert disjoint([a, b], box), 'a gap or the patch edge enters the frame'
+    report['boundary_pieces_outside_frame'] = len(boundary)
 
-    # One circle per hexagon, centered on it, with r^2 = 3/4: the incircle.
-    hexes = {centroid(p) for k, p in tiles if k == 'hexagon'}
-    assert set(circles) == hexes and len(circles) == len(hexes), 'circles do not match hexagons'
-    report['circles'] = len(circles)
+    # 5. The frame holds a covered point: a tile centroid strictly inside it.
+    def inside(poly):
+        n = len(poly)
+        sx = (sum(p[0][0] for p in poly), sum(p[0][1] for p in poly))
+        sy = (sum(p[1][0] for p in poly), sum(p[1][1] for p in poly))
+        lim = (n * f, 0)
+        return zlt(sx, lim) and zlt((-sx[0], -sx[1]), lim) and zlt(sy, lim) and zlt((-sy[0], -sy[1]), lim)
+    assert any(inside(p) for _, p in tiles), 'no tile lies inside the frame'
+
+    # Pattern rules.
+    if name == 'truchet-spheres':
+        for fill, poly in tiles:
+            (i, _), (j, _) = poly[0]
+            assert fill == f'truchet-{truchet_bit(i, j)}', f'cell {i},{j} does not match its BLAKE3 bit'
+            assert psub(poly[2], poly[0]) == P(1, 0, 1, 0), 'a cell is not a unit square'
+        # A region takes the parity of the lattice corners it holds. Across a
+        # cell edge each half meets the same corner on both sides, so the
+        # colors agree. Across an arc the parities differ. Quarter discs of
+        # radius 1/2 on opposite corners stay apart: sqrt2 > 1.
+        report['cells_from_blake3'] = len(tiles)
     return report
-
 
 # BLAKE3, standard library only.
 IV = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
@@ -363,64 +414,96 @@ def blake3(data):
     return b''.join(w.to_bytes(4, 'little') for w in out).hex()
 
 
-# Rendering.
-COLORS = {'triangle': ('rgb(255,101,82)', 'rgb(239,60,60)'),
-          'square': ('rgb(255,237,114)', 'rgb(246,213,46)'),
-          'hexagon': ('rgb(121,229,140)', 'rgb(54,215,108)')}
-SPHERE = ('rgb(0,103,237)', 'rgb(49,158,255)')
+
+# Rendering. Strokes match their fills so antialiasing leaves no seams.
+FILLS = {
+    'cube-yellow-top': 'rgb(255,237,114)', 'cube-yellow-left': 'rgb(246,213,46)', 'cube-yellow-right': 'rgb(237,188,23)',
+    'cube-blue-top': 'rgb(138,203,255)', 'cube-blue-left': 'rgb(49,158,255)', 'cube-blue-right': 'rgb(0,82,192)',
+    'cube-blue-face-s': 'rgb(0,82,192)', 'cube-blue-face-e': 'rgb(0,103,237)',
+    'cube-blue-face-n': 'rgb(49,158,255)', 'cube-blue-face-w': 'rgb(0,92,214)',
+    'pyramid-red-light': 'rgb(255,101,82)', 'pyramid-red-dark': 'rgb(239,60,60)',
+    'pyramid-blue-light': 'rgb(49,158,255)', 'pyramid-blue-dark': 'rgb(0,82,192)',
+    'prism-red-light': 'rgb(255,101,82)', 'prism-red-dark': 'rgb(239,60,60)',
+    'truchet-0': 'rgb(0,103,237)', 'truchet-1': 'rgb(0,103,237)',
+}
+SPHERE = ('rgb(0,103,237)', 'rgb(138,203,255)')  # by corner parity
 
 
-def svg(tiles, digest, radius=RADIUS):
-    s = 40  # pixels per unit edge
-    span = (radius + 2.2) * s
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-span:.1f} {-span:.1f} {2 * span:.1f} {2 * span:.1f}" '
-           f'role="img" aria-labelledby="title desc"><title id="title">kit primary-solid tessellation</title>'
-           f'<desc id="desc">Rhombitrihexagonal tiling 3.4.6.4 of pyramids, cubes and cylinders with spheres. '
-           f'BLAKE3 of tiling.txt: {digest}</desc>']
-    for kind, poly in sorted(tiles, key=lambda t: t[0]):
-        pts = [(float(x) * s, -float(y) * s) for x, y in poly]
-        cx = sum(p[0] for p in pts) / len(pts)
-        cy = sum(p[1] for p in pts) / len(pts)
-        light, dark = COLORS[kind]
-        path = ' '.join(f'{x:.3f},{y:.3f}' for x, y in pts)
-        out.append(f'<path d="M{path}Z" fill="{dark}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>')
-        if kind == 'triangle':
-            # Pyramid plan: the faces meet at the apex above the centroid.
-            out.append(f'<path d="M{pts[0][0]:.3f},{pts[0][1]:.3f} {pts[1][0]:.3f},{pts[1][1]:.3f} {cx:.3f},{cy:.3f}Z" fill="{light}"/>')
-        elif kind == 'square':
-            # Cube plan: a lit inset top face.
-            inset = ' '.join(f'{cx + (x - cx) * .62:.3f},{cy + (y - cy) * .62:.3f}' for x, y in pts)
-            out.append(f'<path d="M{inset}Z" fill="{light}"/>')
-        else:
-            r = 3 ** 0.5 / 2 * s
-            out.append(f'<circle cx="{cx:.3f}" cy="{cy:.3f}" r="{r:.3f}" fill="{SPHERE[0]}"/>')
-            out.append(f'<ellipse cx="{cx - r * .18:.3f}" cy="{cy - r * .3:.3f}" rx="{r * .62:.3f}" ry="{r * .42:.3f}" '
-                       f'fill="{SPHERE[1]}" transform="rotate(-18 {cx:.3f} {cy:.3f})"/>')
-    out.append('</svg>')
+def svg(name, d, tiles, digest):
+    s = 60 / d  # pixels per scaled unit; one edge is 60 px
+    half = FRAME * 60
+    xy = lambda p: (zf(p[0]) * s, -zf(p[1]) * s)
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * half}" height="{2 * half}" '
+           f'viewBox="{-half} {-half} {2 * half} {2 * half}" role="img" aria-labelledby="title desc">'
+           f'<title id="title">kit tessellation / {name}</title>'
+           f'<desc id="desc">{PATTERNS[name][2]}. BLAKE3 of {name}.txt: {digest}</desc>'
+           f'<clipPath id="frame"><rect x="{-half}" y="{-half}" width="{2 * half}" height="{2 * half}"/></clipPath>'
+           f'<g clip-path="url(#frame)">']
+    light_paths = []
+    if name == 'truchet-spheres':
+        out.append(f'<rect x="{-half}" y="{-half}" width="{2 * half}" height="{2 * half}" fill="{SPHERE[0]}"/>')
+    for fill, poly in tiles:
+        pts = [xy(p) for p in poly]
+        if fill.startswith('truchet'):
+            # Paint the dark color everywhere first, then the light regions.
+            (i, _), (j, _) = poly[0]
+            ring = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]  # counterclockwise
+            discs = {ring[0], ring[2]} if fill == 'truchet-0' else {ring[1], ring[3]}
+            light = sum(next(iter(discs))) % 2  # the discs take their corners' parity
+            px = lambda q: (q[0] * 60, -q[1] * 60)
+            mid = lambda u, v: ((u[0] + v[0]) / 2, (u[1] + v[1]) / 2)
+
+            def arc(c, u, v):
+                (cx, cy), (ux, uy), (vx, vy) = px(c), px(u), px(v)
+                sweep = 1 if (ux - cx) * (vy - cy) - (uy - cy) * (vx - cx) > 0 else 0
+                return f'A30,30 0 0 {sweep} {vx:g},{vy:g}'
+            if light:
+                for k, c in enumerate(ring):
+                    if c in discs:
+                        u, v = mid(c, ring[(k + 1) % 4]), mid(ring[k - 1], c)
+                        light_paths.append(f'M{px(c)[0]:g},{px(c)[1]:g} L{px(u)[0]:g},{px(u)[1]:g} {arc(c, u, v)}Z')
+            else:
+                d = []
+                for k, c in enumerate(ring):
+                    if c in discs:
+                        u, v = mid(ring[k - 1], c), mid(c, ring[(k + 1) % 4])
+                        d.append(f'L{px(u)[0]:g},{px(u)[1]:g} {arc(c, u, v)}')
+                    else:
+                        d.append(f'L{px(c)[0]:g},{px(c)[1]:g}')
+                light_paths.append('M' + ' '.join(d)[1:] + 'Z')
+            continue
+        c = FILLS[fill]
+        path = ' '.join(f'{x:.2f},{y:.2f}' for x, y in pts)
+        out.append(f'<path d="M{path}Z" fill="{c}" stroke="{c}" stroke-width=".6" stroke-linejoin="round"/>')
+    if light_paths:
+        out.append(f'<path d="{" ".join(light_paths)}" fill="{SPHERE[1]}" stroke="{SPHERE[1]}" stroke-width=".6"/>')
+    out.append('</g></svg>')
     return '\n'.join(out) + '\n'
 
 
 def main():
-    check = sys.argv[1:] == ['--check']
-    if sys.argv[1:] not in ([], ['--check']):
+    args = sys.argv[1:]
+    if args not in ([], ['--check']):
         sys.exit(__doc__)
+    check = args == ['--check']
     assert blake3(b'') == 'af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262'
-    data = encode(generate())
-    if check:
-        stored = (ROOT / 'tiling.txt').read_bytes()
-        assert stored == data, 'tiling.txt differs from the generator output'
-    tiles, circles = decode(data)
-    report = verify(tiles, circles)
-    digest = blake3(data)
-    picture = svg(tiles, digest)
-    if check:
-        assert (ROOT / 'tessellation.svg').read_text() == picture, 'tessellation.svg is stale'
-    else:
-        (ROOT / 'tiling.txt').write_bytes(data)
-        (ROOT / 'tessellation.svg').write_text(picture)
-    for k, v in report.items():
-        print(f'{k}: {v}')
-    print(f'blake3: {digest}')
+    for name in PATTERNS:
+        d, tiles = build(name)
+        data = encode(name, d, tiles)
+        txt, pic = ROOT / f'{name}.txt', ROOT / f'{name}.svg'
+        if check:
+            assert txt.read_bytes() == data, f'{txt.name} differs from the generator output'
+        name2, d2, tiles2 = decode(data)
+        report = verify(name2, d2, tiles2)
+        digest = blake3(data)
+        picture = svg(name, d, tiles2, digest)
+        if check:
+            assert pic.read_text() == picture, f'{pic.name} is stale'
+        else:
+            txt.write_bytes(data)
+            pic.write_text(picture)
+        print(f'{name}: ' + ', '.join(f'{k} {v}' for k, v in report.items()))
+        print(f'  blake3 {digest}')
 
 
 if __name__ == '__main__':
