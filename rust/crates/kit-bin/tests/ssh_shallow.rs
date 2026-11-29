@@ -319,3 +319,148 @@ fn a_push_of_a_new_branch_from_a_shallow_clone_is_refused() {
     );
     assert!(stderr(&out).contains("shallow"), "{}", stderr(&out));
 }
+
+/// Run `git <args>` in `cwd` with the host's configuration shut out.
+fn git(fx: &Fixture, cwd: &Path, args: &[&str]) -> Output {
+    let home = fx.xdg.path();
+    Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home)
+        .env("GIT_CONFIG_GLOBAL", home.join("gitconfig-absent"))
+        .env("GIT_CONFIG_SYSTEM", home.join("gitconfig-system-absent"))
+        .env("GIT_AUTHOR_NAME", "parity")
+        .env("GIT_AUTHOR_EMAIL", "parity@example.com")
+        .env("GIT_COMMITTER_NAME", "parity")
+        .env("GIT_COMMITTER_EMAIL", "parity@example.com")
+        .stdin(Stdio::null())
+        .output()
+        .expect("spawn git")
+}
+
+/// The subjects of `log --oneline --decorate`, sorted, and the sorted
+/// subjects of the commits it marks `grafted`. Each subject is one word.
+fn window_and_boundary(log: &str) -> (Vec<String>, Vec<String>) {
+    let mut window = Vec::new();
+    let mut boundary = Vec::new();
+    for line in log.lines() {
+        let subject = line.split_whitespace().last().unwrap().to_owned();
+        if line.contains("grafted") {
+            boundary.push(subject.clone());
+        }
+        window.push(subject);
+    }
+    window.sort();
+    boundary.sort();
+    (window, boundary)
+}
+
+/// A shallow clone holds the same commits as `git clone --depth` of the same
+/// history, and marks the same boundary, at each depth. The history has a
+/// side branch merged into `main`, so a depth counts along both parents.
+#[test]
+fn a_shallow_clone_holds_the_window_git_clone_depth_holds() {
+    let probe = Command::new("git").arg("--version").output();
+    if !probe.is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    let fx = Fixture::new();
+
+    // kit: c1 c2 c3 are on main; side forks at c2.
+    let source = fx.source();
+    let kit_commit = |file: &str, subject: &str| {
+        fs::write(source.join(file), format!("{subject}\n")).unwrap();
+        ok(&fx.run(&source, &["add", "."]), "add");
+        ok(&fx.run(&source, &["commit", "-m", subject]), "commit");
+    };
+    ok(
+        &fx.run(&source, &["switch", "-c", "side", "HEAD~1"]),
+        "switch",
+    );
+    kit_commit("s.txt", "s1");
+    kit_commit("s.txt", "s2");
+    ok(&fx.run(&source, &["switch", "main"]), "switch main");
+    kit_commit("f.txt", "c4");
+    ok(&fx.run(&source, &["merge", "-m", "m5", "side"]), "merge");
+    kit_commit("f.txt", "c6");
+    ok(&fx.run(&source, &["push", "origin"]), "push");
+
+    // git: the same graph.
+    let gsrc = fx.work.path().join("git-source");
+    fs::create_dir_all(&gsrc).unwrap();
+    ok(&git(&fx, &gsrc, &["init", "-q", "-b", "main"]), "git init");
+    let git_commit = |file: &str, subject: &str| {
+        fs::write(gsrc.join(file), format!("{subject}\n")).unwrap();
+        ok(&git(&fx, &gsrc, &["add", "."]), "git add");
+        ok(
+            &git(&fx, &gsrc, &["commit", "-q", "-m", subject]),
+            "git commit",
+        );
+    };
+    for i in 1..=3 {
+        git_commit("f.txt", &format!("c{i}"));
+    }
+    ok(
+        &git(&fx, &gsrc, &["switch", "-q", "-c", "side", "HEAD~1"]),
+        "git switch",
+    );
+    git_commit("s.txt", "s1");
+    git_commit("s.txt", "s2");
+    ok(
+        &git(&fx, &gsrc, &["switch", "-q", "main"]),
+        "git switch main",
+    );
+    git_commit("f.txt", "c4");
+    ok(
+        &git(&fx, &gsrc, &["merge", "-q", "--no-ff", "-m", "m5", "side"]),
+        "git merge",
+    );
+    git_commit("f.txt", "c6");
+    let gurl = format!("file://{}", gsrc.display());
+
+    for depth in 1..=6 {
+        let d = depth.to_string();
+        let gclone = fx.work.path().join(format!("git-clone-{depth}"));
+        ok(
+            &git(
+                &fx,
+                fx.work.path(),
+                &[
+                    "clone",
+                    "-q",
+                    "--depth",
+                    &d,
+                    &gurl,
+                    gclone.to_str().unwrap(),
+                ],
+            ),
+            "git clone --depth",
+        );
+        let git_log = git(&fx, &gclone, &["log", "--oneline", "--decorate"]);
+        ok(&git_log, "git log");
+
+        let kclone = fx.work.path().join(format!("kit-clone-{depth}"));
+        ok(
+            &fx.run(
+                fx.work.path(),
+                &["clone", "--depth", &d, &fx.url(), kclone.to_str().unwrap()],
+            ),
+            "kit clone --depth",
+        );
+        let kit_log = fx.run(&kclone, &["log", "--oneline", "--decorate"]);
+        ok(&kit_log, "kit log");
+
+        // git also lists a root commit as shallow when the depth reaches
+        // it; kit records only commits with a missing parent (SH2, SH4).
+        let (git_window, mut git_boundary) = window_and_boundary(&stdout(&git_log));
+        git_boundary.retain(|s| s != "c1");
+        assert_eq!(
+            window_and_boundary(&stdout(&kit_log)),
+            (git_window, git_boundary),
+            "depth {depth}\nkit:\n{}\ngit:\n{}",
+            stdout(&kit_log),
+            stdout(&git_log)
+        );
+    }
+}
