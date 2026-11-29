@@ -383,7 +383,7 @@ shows only those
 .Pq Fl Fl ignored No requires Fl Fl others ;
 .Fl z
 NUL-terminates records with raw paths.
-.It Cm rev-parse Oo Fl Fl short Ns Op = Ns Ar N Oc Oo Fl Fl abbrev-ref Oc Oo Fl Fl show-toplevel Oc Oo Fl Fl verify Op Fl q Oc Op Ar rev ...
+.It Cm rev-parse Oo Fl Fl short Ns Op = Ns Ar N Oc Oo Fl Fl abbrev-ref Oc Oo Fl Fl show-toplevel Oc Oo Fl Fl is-shallow-repository Oc Oo Fl Fl verify Op Fl q Oc Op Ar rev ...
 Resolve revisions to object ids.
 .Ar rev Ns : Ns Ar path
 names the object at
@@ -396,6 +396,14 @@ abbreviates (default 7, a BLAKE3 prefix);
 prints the current branch;
 .Fl Fl show-toplevel
 prints the repository root.
+.Fl Fl is-shallow-repository
+prints
+.Ql true
+when
+.Pa .kit/shallow
+exists and
+.Ql false
+otherwise.
 .Fl Fl verify
 takes exactly one revision, prints its full id and exits non-zero with nothing
 on stdout when the revision does not resolve to an object in the store.
@@ -1262,8 +1270,13 @@ A name the remote holds as both a branch and a tag needs
 or
 .Pa refs/tags/ .
 An S3 remote refuses every delete.
+In a shallow repository a push checks that the remote head of the target
+branch is present and is an ancestor of the pushed tip inside the window,
+and refuses before it uploads anything when it is not, so it never leaves
+the remote without history it held: a push of a new branch, a forced push
+over a remote that moved, and a push to an empty remote are refused.
 .It Cm pull Oo Fl Fl all Oc Oo Fl Fl rebase | Fl Fl no-ff Oc Oo Fl X Ar option Oc Oo Fl Fl tags | Fl Fl no-tags Oc Op Ar remote
-.It Cm fetch Oo Fl Fl all Oc Oo Fl p | Fl Fl prune Oc Oo Fl Fl tags | Fl Fl no-tags Oc Op Ar remote
+.It Cm fetch Oo Fl Fl all Oc Oo Fl p | Fl Fl prune Oc Oo Fl Fl tags | Fl Fl no-tags Oc Oo Fl Fl depth Ar N | Fl Fl deepen Ar N | Fl Fl unshallow Oc Op Ar remote
 Download or download-and-merge from the remote.
 Both take every remote tag after the branches unless
 .Fl Fl no-tags
@@ -1298,6 +1311,23 @@ and
 .Cm fetch Fl Fl prune
 then deletes the remote-tracking refs whose branch is gone from the remote;
 it deletes no local branch and no tag.
+.Cm fetch Fl Fl depth Ar N
+fetches the last
+.Ar N
+commits of each remote branch and records the boundary in
+.Pa .kit/shallow ;
+.Fl Fl deepen Ar N
+fetches
+.Ar N
+more generations below each commit of the boundary, as
+.Xr git 1
+does, and
+.Fl Fl unshallow
+fetches the whole history and removes the record.
+A fetch or pull in a shallow repository keeps the depth of each branch.
+A shallow fetch takes no tags and no attestations, checks the signature of
+each commit it fetches and of no commit beyond the boundary, and needs a
+remote that builds packs: a file or S3 remote refuses it.
 .Cm fetch
 also takes a closure export, as
 .Ql kit+closure:// Ns Ar dir
@@ -1306,10 +1336,28 @@ or the path of its
 and writes
 .Pa refs/remotes/closure/ Ns Ar branch .
 
-.It Cm clone Oo Fl Fl sparse ... Oc Oo Fl Fl tags | Fl Fl no-tags Oc Ar url
+.It Cm clone Oo Fl Fl depth Ar N Oc Oo Fl Fl sparse ... Oc Oo Fl Fl tags | Fl Fl no-tags Oc Ar url
 Clone a remote into a new working directory, with its tags unless
 .Fl Fl no-tags
 is given.
+.Fl Fl depth Ar N
+makes a shallow clone: the last
+.Ar N
+commits of each branch, with the boundary in
+.Pa .kit/shallow ,
+and no tags.
+Commands that walk history stop at the boundary;
+.Cm merge ,
+.Cm rebase
+and
+.Cm bisect
+fail with a hint to run
+.Cm fetch Fl Fl deepen
+when they need a commit beyond it,
+.Cm blame
+credits older lines to the boundary commit, and
+.Cm git export
+refuses a shallow repository.
 .Ar url
 may be a closure export written with
 .Cm closure Cm export Fl Fl history Fl Fl branch ,
@@ -1853,12 +1901,19 @@ instead emits
 and
 .Cm output
 keys.
-.It Cm verify Ar rev
+.It Cm verify Ar rev Op Fl Fl full
 Verify the signature on a commit, remix, or signed tag.
 .Ar rev
 is an object hash, a branch or tag name, or
 .Cm HEAD ;
 a tag name resolves to its annotated-tag object when one exists.
+.Fl Fl full
+also checks the signature of each commit of the revision's history; it
+needs the whole history and fails in a shallow repository.
+In a shallow repository
+.Cm verify
+checks each commit of the window below the revision and prints a line that
+names the boundary, never a commit beyond it as verified.
 .It Cm verify-proof Ar commit-id Ar bundle Op Fl Fl expect-path Ar path Op Fl Fl trusted Oo Fl Fl trust-roots Ar path Oc Oo Fl Fl format Ns = Ns Cm json Oc Oo Fl Fl payload-out Ar file Oc
 Verify a disclosure bundle against a trusted 64-hex commit id.
 .Ar commit-id

@@ -130,6 +130,8 @@ complete -c kit -n "__fish_seen_subcommand_from rev-parse" \
     -l abbrev-ref -d "Print the short symbolic name"
 complete -c kit -n "__fish_seen_subcommand_from rev-parse" \
     -l show-toplevel -d "Print the repository root"
+complete -c kit -n "__fish_seen_subcommand_from rev-parse" \
+    -l is-shallow-repository -d "Print whether the repository is shallow"
 complete -c kit -n "__fish_seen_subcommand_from show-ref" \
     -l heads -d "Only refs/heads"
 complete -c kit -n "__fish_seen_subcommand_from show-ref" \
@@ -285,6 +287,8 @@ complete -c kit -n "__fish_seen_subcommand_from push" \
     -l force-with-lease -d "Overwrite only if the remote hasn't moved"
 complete -c kit -n "__fish_seen_subcommand_from push" \
     -l dry-run -d "Show what would be pushed"
+complete -c kit -n "__fish_seen_subcommand_from clone" \
+    -l depth -x -d "Clone the last N commits of each branch"
 complete -c kit -n "__fish_seen_subcommand_from clone" \
     -l sparse -d "Sparse checkout"
 complete -c kit -n "__fish_seen_subcommand_from clone" \
@@ -605,6 +609,9 @@ complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subco
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -s p -l prune -d "Delete remote-tracking refs gone from the remote"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l tags -d "Fetch every remote tag (the default)"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l no-tags -d "Fetch no tags"
+complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l depth -x -d "Fetch the last N commits of each branch"
+complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l deepen -x -d "Fetch N more generations below the shallow boundary"
+complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l unshallow -d "Fetch the whole history"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l no-verify-signatures -d "Skip signature verification of fetched objects"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l format -d "Output format" -xa "default json"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -s q -l quiet -d "Suppress transfer progress output"

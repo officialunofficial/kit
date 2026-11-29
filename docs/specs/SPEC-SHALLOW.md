@@ -1,16 +1,16 @@
 ---
 spec: SPEC-SHALLOW
 version: 0
-status: draft-advisory
+status: draft-normative
 audience: implementers of shallow clone, fetch depth and the commands that walk history
 ---
 
 # SPEC-SHALLOW &mdash; shallow clone and the history boundary
 
-Status: **Draft, advisory.** This is a design. No release ships it yet.
-Steps 1 to 4 of §11 are in the tree, so `kit clone --depth` works; the push
-rule of §7 is not. When step 5 lands, this document becomes normative and the
-THREAT-MODEL text of §9 goes into THREAT-MODEL.md.
+Status: **Draft, normative.** Every step of §11 is in the tree: `kit clone
+--depth`, the fetch flags, the push rule of §7 and the behavior of §6. The
+THREAT-MODEL text of §9 is in THREAT-MODEL.md §3.1. It stays a draft until a
+release ships it.
 Scope: what a shallow repository holds, the trust model of its boundary, the
 boundary record, the protocol that fills it, and how each command behaves at
 the boundary. See SPEC-CONVENTIONS §2 for the keywords.
@@ -145,8 +145,12 @@ directory (SPEC-WORKTREE). This document adds:
   head whose packmap chain fails to rebuild the closure of the head
   (SPEC-TRANSPORT §7.2).
 - **SH8, crash order.** A fetch writes objects, then the record, then refs. A
-  crash at any point leaves SH1 and SH2 true for the refs on disk. Objects
-  that no ref reaches are left for `kit gc`.
+  crash at any point leaves SH1 and SH2 true for the refs on disk, with one
+  exception: a crash after a deepen stored the parents of a boundary commit,
+  and before it rewrote the record, leaves that commit in the record with
+  every parent present. The walk still stops there, which is safe, and the
+  next fetch drops the entry. Objects that no ref reaches are left for
+  `kit gc`.
 - **SH9, no silent trust.** No output names a commit beyond the boundary as
   verified (§3.3).
 
@@ -160,7 +164,7 @@ directory (SPEC-WORKTREE). This document adds:
 | `describe` | A tag beyond the boundary is not found. With no tag in the window, the command fails as it does with no tag. |
 | `verify` | §3.3. |
 | `gc` | Reachability stops at the record. `gc` never removes a commit in the record. |
-| `fsck` | A missing parent of a commit in the record is not corruption. A missing parent of any other commit is. A record that breaks SH2 is corruption. |
+| `closure verify --history` | A missing parent of a commit in the record is not corruption. A missing parent of any other commit is. A record that breaks SH2 is reported, including an entry a crash left stale (SH8), which the next fetch drops. |
 | `push` | §7. |
 | `bisect` | A step that needs a commit beyond the boundary fails with the same hint. |
 | History proofs | A shallow repository does not publish first-parent ancestry (SPEC-HISTORY-PROOF): it cannot hold the chain from the root. Verifying a proof needs no history and still works. |
@@ -279,9 +283,10 @@ depth with `--sparse`, and more than one of `--depth`, `--deepen` and
 `--unshallow` are usage errors. `kit rev-parse --is-shallow-repository`
 prints `true` when the record exists and `false` otherwise.
 
-## 9. Changes to THREAT-MODEL when this ships
+## 9. Changes to THREAT-MODEL
 
-Add to the defenses of §3.1, after the item on unsigned or forged history:
+THREAT-MODEL.md carries this text. It adds to the defenses of §3.1, after the
+item on unsigned or forged history:
 
 > - Shallow history. A clone or fetch with `--depth` holds a window of
 >   commits. The tree and the parent IDs of each commit of the window are
@@ -291,7 +296,7 @@ Add to the defenses of §3.1, after the item on unsigned or forged history:
 >   (SPEC-SHALLOW §3.3). A deepen or `--unshallow` checks each commit it
 >   introduces, as a full fetch does.
 
-Add to the list of what kit does not defend in §3.1:
+and to the list of what kit does not defend in §3.1:
 
 > - The signatures of commits beyond the shallow boundary. A shallow repository
 >   has not seen them. Run `kit fetch --unshallow` before an audit that needs

@@ -76,7 +76,7 @@ _kit_complete() {
             COMPREPLY=( $(compgen -W "-s --stage -z --others --ignored --exclude-standard --help" -- "$cur") )
             ;;
         rev-parse)
-            COMPREPLY=( $(compgen -W "--short --abbrev-ref --show-toplevel --verify -q --quiet --help" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--short --abbrev-ref --show-toplevel --is-shallow-repository --verify -q --quiet --help" -- "$cur") )
             ;;
         show-ref)
             COMPREPLY=( $(compgen -W "--heads --tags --help" -- "$cur") )
@@ -133,13 +133,13 @@ _kit_complete() {
             COMPREPLY=( $(compgen -W "--all --rebase --no-ff -X --strategy-option --tags --no-tags --no-verify-signatures --format -q --quiet --help" -- "$cur") )
             ;;
         fetch)
-            COMPREPLY=( $(compgen -W "--all -p --prune --tags --no-tags --no-verify-signatures --format -q --quiet --help" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--all -p --prune --tags --no-tags --depth --deepen --unshallow --no-verify-signatures --format -q --quiet --help" -- "$cur") )
             ;;
         push)
             COMPREPLY=( $(compgen -W "--all --tags --delete -f --force --force-with-lease -u --set-upstream --dry-run --help" -- "$cur") )
             ;;
         clone)
-            COMPREPLY=( $(compgen -W "--sparse --tags --no-tags --help" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--depth --sparse --tags --no-tags --help" -- "$cur") )
             ;;
         branch)
             COMPREPLY=( $(compgen -W "-v --verbose -d -D -m -u --set-upstream-to --unset-upstream -r --remotes -a --all --list --contains --no-contains --merged --no-merged --show-current --format --help" -- "$cur") )

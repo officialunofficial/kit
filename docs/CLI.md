@@ -649,7 +649,9 @@ History / commits:
   (`author-mail`/`committer-mail` are empty and both `*-tz` are `+0000`,
   since kit commits store a single UTC author plus timestamp); `filename` is
   the `-C` copy source on a cross-file copy; git's out-of-scope `previous`
-  line is not emitted. `-w` ignores whitespace when
+  line is not emitted. In a shallow repository a line older than the
+  boundary is credited to the boundary commit, which porcelain marks
+  `boundary`, as git does (SPEC-SHALLOW §6). `-w` ignores whitespace when
   matching lines across revisions (like `git blame -w`, ignoring *all*
   whitespace), so a whitespace-only edit &mdash; reindent, tab↔space, spacing
   tweak &mdash; doesn't reattribute the line; output still shows the file's
@@ -1017,7 +1019,11 @@ Attestations:
   to the commit, has a trusted signature, and matches `--predicate-type` when
   set. Untrusted envelopes remain in the report. Exits `65` (`dataerr`) if
   none passes,
-  `1` (`general_error`) if the commit has no attestations.
+  `1` (`general_error`) if the commit has no attestations. In a shallow
+  repository an attestation about a commit beyond the boundary is reported
+  as beyond it, never as verified: the report says so, the final line says
+  the commit is not verified, and the JSON object carries
+  `"beyond_shallow_boundary":true` (SPEC-SHALLOW §6).
 
   Flags:
 
@@ -1286,6 +1292,10 @@ Branches / refs:
   missing, corrupt or not a commit fails the rebase before any change. So
   does a branch with more than 10,000 commits to replay, or a base with
   more than 1,000,000 ancestors, with an error that names the limit.
+  In a shallow repository the commits to replay are found inside the
+  window; when the base could be beyond the boundary, the rebase fails
+  before any change with "the merge base is beyond the shallow boundary"
+  and the hint to run `kit fetch --deepen` (SPEC-SHALLOW §6).
   `-X ours` and `-X theirs` resolve the conflicts of every replayed commit
   as in `merge`. As in git, `ours` is the base being rebased onto and
   `theirs` the commit being replayed. A paused rebase keeps the option for
@@ -1397,7 +1407,10 @@ Branches / refs:
   be any of …" &mdash; and exits non-zero rather than guessing. Caveat: in a
   sparse-checkout repo `run` materializes the **full** tree for each
   candidate (the transient checkout doesn't re-apply a persisted sparse
-  cone).
+  cone). In a shallow repository the search runs inside the window; a range
+  whose bad side reaches beyond the boundary fails with "the merge base is
+  beyond the shallow boundary" and the hint to run `kit fetch --deepen`
+  (SPEC-SHALLOW §6).
   Bisect reads every commit of the range and every ancestor of each good
   commit. One that is missing, corrupt or not a commit fails the step with
   an error that names it, and bisect offers no candidate. A range with more
@@ -1758,6 +1771,12 @@ attestation support warn once per command and skip the log.
   `{"ok":false,"rejected":true,
   "branch":"...","error":"..."}` on a non-fast-forward (CAS) rejection
   (`{"ok":false,"error":"..."}` for any other failure).
+  In a shallow repository a push checks that the remote head of the target
+  branch is present and is an ancestor of the pushed tip inside the window,
+  and fails with an error that names the shallow boundary before it uploads
+  anything when it is not. A push of a new branch, a forced push over a
+  remote that moved, and a push to an empty remote fail that way, so a push
+  never leaves the remote without history it held (SPEC-SHALLOW §7).
   Push publishes locally authored envelopes only with `--attestations` or
   `push.attestations = true`. It also publishes when code is up to date.
   Fetched envelopes never publish again. Attestation failures warn while the code

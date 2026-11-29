@@ -246,6 +246,7 @@ _kit() {
                         '--short=[abbreviate to N chars]:N:' \
                         '--abbrev-ref[print the short symbolic name]' \
                         '--show-toplevel[print the repository root]' \
+                        '--is-shallow-repository[print whether the repository is shallow]' \
                         '--verify[require one revision that resolves]' \
                         '(-q --quiet)'{-q,--quiet}'[with --verify, print no message]' \
                         '--help[show help]' \
@@ -376,6 +377,9 @@ _kit() {
                         '(-p --prune)'{-p,--prune}'[delete remote-tracking refs gone from the remote]' \
                         '(--tags --no-tags)--tags[fetch every remote tag (the default)]' \
                         '(--tags --no-tags)--no-tags[fetch no tags]' \
+                        '(--deepen --unshallow)--depth[fetch the last N commits of each branch]:N:' \
+                        '(--depth --unshallow)--deepen[fetch N more generations below the shallow boundary]:N:' \
+                        '(--depth --deepen)--unshallow[fetch the whole history]' \
                         '--no-verify-signatures[skip signature verification of fetched objects]' \
                         '--format[output format]:format:(default json)' \
                         '(-q --quiet)'{-q,--quiet}'[suppress transfer progress output]' \
@@ -396,6 +400,7 @@ _kit() {
                     ;;
                 clone)
                     _arguments \
+                        '--depth[clone the last N commits of each branch]:N:' \
                         '--sparse[sparse-checkout pattern]:pattern:' \
                         '(--tags --no-tags)--tags[fetch every remote tag (the default)]' \
                         '(--tags --no-tags)--no-tags[fetch no tags]' \
