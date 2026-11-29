@@ -274,3 +274,25 @@ fn blame_credits_a_line_older_than_the_boundary_to_the_boundary_commit() {
     let porcelain = stdout(&repo.ok(&["blame", "--porcelain", "f.txt"]));
     assert!(porcelain.lines().any(|l| l == "boundary"), "{porcelain}");
 }
+
+#[test]
+fn rebase_inside_the_window_replays_the_branch() {
+    let (repo, ids) = shallow_at_c3();
+    repo.ok(&["switch", "-c", "topic", &ids[3]]);
+    repo.commit_file("t.txt", b"t\n", "t1");
+    repo.ok(&["rebase", "main"]);
+    let log = stdout(&repo.ok(&["log", "--oneline"]));
+    let subjects: Vec<&str> = log.lines().map(|l| l.split_once(' ').unwrap().1).collect();
+    assert_eq!(subjects, ["t1", "c5", "c4", "c3"]);
+}
+
+#[test]
+fn cherry_pick_inside_the_window_applies_the_commit() {
+    let (repo, ids) = shallow_at_c3();
+    repo.ok(&["switch", "-c", "topic", &ids[3]]);
+    repo.commit_file("t.txt", b"t\n", "t1");
+    let t1 = rev(&repo, "HEAD");
+    repo.ok(&["switch", "main"]);
+    repo.ok(&["cherry-pick", &t1]);
+    assert_eq!(std::fs::read(repo.path().join("t.txt")).unwrap(), b"t\n");
+}
