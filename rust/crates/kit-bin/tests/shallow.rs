@@ -320,6 +320,14 @@ fn rebase_onto_a_base_beyond_the_boundary_is_a_typed_error() {
     assert_eq!(rev(&repo, "HEAD"), s1, "nothing moved");
 }
 
+/// The commit id that `kit bisect` printed for the next test.
+fn candidate_in(text: &str) -> String {
+    text.split_whitespace()
+        .find(|w| w.len() >= 12 && w.chars().all(|c| c.is_ascii_hexdigit()))
+        .expect("bisect names a commit to test")
+        .to_owned()
+}
+
 #[test]
 fn bisect_inside_the_window_finds_the_first_bad_commit() {
     let (repo, ids) = shallow_at_c3();
@@ -328,12 +336,12 @@ fn bisect_inside_the_window_finds_the_first_bad_commit() {
     let out = repo.ok(&["bisect", "good", &ids[2]]);
     let text = format!("{}{}", stdout(&out), stderr(&out));
     assert!(!text.contains("not found"), "{text}");
-    // c4 and c5 are left; mark the one checked out bad until bisect names
-    // c4.
-    let mut answer = String::new();
+    // c4 and c5 are left; bisect prints the commit to test, and marking
+    // each one bad leads to c4.
+    let mut answer = text;
     for _ in 0..3 {
-        let head = rev(&repo, "HEAD");
-        let out = repo.ok(&["bisect", "bad", &head]);
+        let candidate = candidate_in(&answer);
+        let out = repo.ok(&["bisect", "bad", &candidate]);
         answer = format!("{}{}", stdout(&out), stderr(&out));
         if answer.contains("first bad commit") {
             break;

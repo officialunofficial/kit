@@ -76,6 +76,9 @@ pub enum BisectError {
     /// the commit or the limit.
     #[error(transparent)]
     History(#[from] crate::ops::graph::AncestorError),
+    /// The shallow record cannot be read or is not canonical.
+    #[error("shallow record: {0}")]
+    Shallow(#[from] crate::shallow::ShallowError),
 }
 
 /// Result alias.
@@ -279,6 +282,7 @@ pub fn enumerate_range(
 ) -> BisectResult<Vec<Hash>> {
     enumerate_range_with_cap(
         store,
+        &crate::shallow::Boundary::default(),
         bad,
         good_hashes,
         crate::ops::merge::MAX_STRICT_WALK_COMMITS,
@@ -287,22 +291,51 @@ pub fn enumerate_range(
 
 /// [`enumerate_range`] with a caller-supplied cap on the ancestors of each
 /// good commit and on the candidates of the range.
+///
+/// In a shallow repository the walks do not follow the parents of a commit
+/// in `boundary`. A candidate of the record that has parents needs the
+/// history beyond the boundary, which is
+/// [`crate::ops::graph::AncestorError::BeyondShallowBoundary`]
+/// (SPEC-SHALLOW §6).
 fn enumerate_range_with_cap(
     store: &ObjectStore,
+    boundary: &crate::shallow::Boundary,
     bad: Hash,
     good_hashes: &[Hash],
     max_ancestors: usize,
 ) -> BisectResult<Vec<Hash>> {
     // A partial good set would offer commits that are already known good.
     let mut good_set: HashSet<Hash> = HashSet::new();
-    for g in good_hashes {
-        crate::ops::graph::collect_history_with_cap(
-            store,
-            *g,
-            &mut good_set,
-            max_ancestors,
-            GOOD_ANCESTOR_LIMIT,
-        )?;
+    if boundary.is_empty() {
+        for g in good_hashes {
+            crate::ops::graph::collect_history_with_cap(
+                store,
+                *g,
+                &mut good_set,
+                max_ancestors,
+                GOOD_ANCESTOR_LIMIT,
+            )?;
+        }
+    } else {
+        let mut stack: Vec<Hash> = good_hashes.to_vec();
+        good_set.extend(good_hashes.iter().copied());
+        while let Some(id) = stack.pop() {
+            if boundary.contains(&id) {
+                continue;
+            }
+            for p in crate::ops::graph::read_history_commit(store, id)?.parents {
+                if good_set.len() >= max_ancestors {
+                    return Err(BisectError::History(
+                        crate::ops::graph::AncestorError::Limit(
+                            crate::store::StoreError::OperationLimitExceeded(GOOD_ANCESTOR_LIMIT),
+                        ),
+                    ));
+                }
+                if good_set.insert(p) {
+                    stack.push(p);
+                }
+            }
+        }
     }
 
     let mut visited: HashSet<Hash> = HashSet::new();
@@ -327,6 +360,14 @@ fn enumerate_range_with_cap(
         }
         let commit = crate::ops::graph::read_history_commit(store, current)?;
         candidates.push(current);
+        if boundary.contains(&current) {
+            if !commit.parents.is_empty() {
+                return Err(BisectError::History(
+                    crate::ops::graph::AncestorError::BeyondShallowBoundary,
+                ));
+            }
+            continue;
+        }
         queue.extend(commit.parents);
     }
     Ok(candidates)
@@ -392,13 +433,43 @@ pub fn pick_midpoint_skip(candidates: &[Hash], skipped: &BTreeSet<Hash>) -> Hash
 /// - [`BisectError::History`] when a commit of the range cannot be read;
 ///   see [`enumerate_range`].
 pub fn next_step(store: &ObjectStore, state: &BisectState) -> BisectResult<BisectStep> {
+    step_within(store, &crate::shallow::Boundary::default(), state)
+}
+
+/// [`next_step`] in the repository at `layout`, whose history may stop at a
+/// shallow record (SPEC-SHALLOW §6).
+///
+/// # Errors
+/// [`BisectError::Shallow`] when the record cannot be read, and the errors
+/// of [`next_step`], with
+/// [`crate::ops::graph::AncestorError::BeyondShallowBoundary`] for a range
+/// that reaches beyond the boundary.
+pub fn next_step_in(
+    store: &ObjectStore,
+    layout: &RepoLayout,
+    state: &BisectState,
+) -> BisectResult<BisectStep> {
+    step_within(store, &crate::shallow::read(layout)?, state)
+}
+
+fn step_within(
+    store: &ObjectStore,
+    boundary: &crate::shallow::Boundary,
+    state: &BisectState,
+) -> BisectResult<BisectStep> {
     let Some(bad) = state.bad_hash else {
         return Ok(BisectStep::NeedMore);
     };
     if state.good_hashes.is_empty() {
         return Ok(BisectStep::NeedMore);
     }
-    let candidates = enumerate_range(store, bad, &state.good_hashes)?;
+    let candidates = enumerate_range_with_cap(
+        store,
+        boundary,
+        bad,
+        &state.good_hashes,
+        crate::ops::merge::MAX_STRICT_WALK_COMMITS,
+    )?;
     if candidates.is_empty() {
         return Ok(BisectStep::Found(bad));
     }
@@ -727,14 +798,17 @@ mod tests {
         let c2 = put_commit(&store, tree, vec![c1], 2);
         let c3 = put_commit(&store, tree, vec![c2], 3);
         let c4 = put_commit(&store, tree, vec![c3], 4);
-        let err = enumerate_range_with_cap(&store, c4, &[c3], 2).unwrap_err();
+        let err =
+            enumerate_range_with_cap(&store, &crate::shallow::Boundary::default(), c4, &[c3], 2)
+                .unwrap_err();
         assert!(
             matches!(&err, BisectError::History(e) if names_limit(e, GOOD_ANCESTOR_LIMIT)),
             "{err:?}"
         );
         assert!(err.to_string().contains(GOOD_ANCESTOR_LIMIT), "{err}");
         assert_eq!(
-            enumerate_range_with_cap(&store, c4, &[c3], 3).unwrap(),
+            enumerate_range_with_cap(&store, &crate::shallow::Boundary::default(), c4, &[c3], 3)
+                .unwrap(),
             [c4]
         );
     }
@@ -749,14 +823,17 @@ mod tests {
         let c3 = put_commit(&store, tree, vec![c2], 3);
         let c4 = put_commit(&store, tree, vec![c3], 4);
         // Three candidates above c1: c4, c3 and c2.
-        let err = enumerate_range_with_cap(&store, c4, &[c1], 2).unwrap_err();
+        let err =
+            enumerate_range_with_cap(&store, &crate::shallow::Boundary::default(), c4, &[c1], 2)
+                .unwrap_err();
         assert!(
             matches!(&err, BisectError::History(e) if names_limit(e, CANDIDATE_LIMIT)),
             "{err:?}"
         );
         assert!(err.to_string().contains(CANDIDATE_LIMIT), "{err}");
         assert_eq!(
-            enumerate_range_with_cap(&store, c4, &[c1], 3).unwrap(),
+            enumerate_range_with_cap(&store, &crate::shallow::Boundary::default(), c4, &[c1], 3)
+                .unwrap(),
             [c4, c3, c2]
         );
     }
