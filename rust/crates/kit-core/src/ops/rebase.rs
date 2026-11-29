@@ -577,6 +577,76 @@ pub fn collect_commits_to_replay(
     )
 }
 
+/// [`collect_commits_to_replay`] in a repository whose history stops at
+/// `boundary`. The merge base of the two commits must be in the window
+/// ([`crate::ops::merge::find_merge_base_within`]). The first-parent chain
+/// of `head_hash` then ends at the first commit that a walk from
+/// `onto_hash` reaches inside the window, so no walk reads beyond the
+/// boundary. A chain that needs a commit beyond it, or a merge base that may
+/// lie beyond it, is [`AncestorError::BeyondShallowBoundary`]
+/// (SPEC-SHALLOW §6). With an empty `boundary` this is
+/// [`collect_commits_to_replay`].
+///
+/// [`AncestorError::BeyondShallowBoundary`]: crate::ops::graph::AncestorError::BeyondShallowBoundary
+///
+/// # Errors
+///
+/// As [`collect_commits_to_replay`].
+pub fn collect_commits_to_replay_within(
+    store: &ObjectStore,
+    boundary: &crate::shallow::Boundary,
+    head_hash: Hash,
+    onto_hash: Hash,
+) -> RebaseResult<Vec<Hash>> {
+    use crate::ops::graph::AncestorError;
+    if boundary.is_empty() {
+        return collect_commits_to_replay(store, head_hash, onto_hash);
+    }
+    if head_hash == onto_hash {
+        return Ok(Vec::new());
+    }
+    crate::ops::merge::find_merge_base_within(store, boundary, head_hash, onto_hash)?;
+    // The ancestors of the base that the window holds.
+    let mut visible: HashSet<Hash> = HashSet::from([onto_hash]);
+    let mut stack = vec![onto_hash];
+    while let Some(id) = stack.pop() {
+        if boundary.contains(&id) {
+            continue;
+        }
+        for p in crate::ops::graph::read_history_commit(store, id)?.parents {
+            if visible.len() >= crate::ops::merge::MAX_STRICT_WALK_COMMITS {
+                return Err(RebaseError::History(AncestorError::Limit(
+                    crate::store::StoreError::OperationLimitExceeded(ONTO_ANCESTOR_LIMIT),
+                )));
+            }
+            if visible.insert(p) {
+                stack.push(p);
+            }
+        }
+    }
+    let mut commits: Vec<Hash> = Vec::new();
+    let mut current = head_hash;
+    while !visible.contains(&current) {
+        if commits.len() >= MAX_REPLAY_DEPTH {
+            return Err(RebaseError::History(AncestorError::Limit(
+                crate::store::StoreError::OperationLimitExceeded(REPLAY_LIMIT),
+            )));
+        }
+        let commit = crate::ops::graph::read_history_commit(store, current)?;
+        commits.push(current);
+        let Some(&parent) = commit.parents.first() else {
+            break;
+        };
+        if boundary.contains(&current) {
+            // The rest of the chain is beyond the boundary.
+            return Err(RebaseError::History(AncestorError::BeyondShallowBoundary));
+        }
+        current = parent;
+    }
+    commits.reverse();
+    Ok(commits)
+}
+
 /// [`collect_commits_to_replay`] with caller-supplied caps.
 fn collect_commits_with_caps(
     store: &ObjectStore,

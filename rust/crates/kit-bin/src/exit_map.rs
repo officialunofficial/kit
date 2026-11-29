@@ -174,7 +174,8 @@ fn rebase_exit_code(error: &rebase::Error) -> u8 {
         | rebase::Error::NoPrecedingCommit
         | rebase::Error::Serialize(_)
         | rebase::Error::HeadMissingAtFinish
-        | rebase::Error::ReadFinalHead(_) => exit::DATAERR,
+        | rebase::Error::ReadFinalHead(_)
+        | rebase::Error::Shallow(_) => exit::DATAERR,
         // State, commits, refs or the recovery log cannot be written.
         rebase::Error::WriteState(_)
         | rebase::Error::DetachHead(_)

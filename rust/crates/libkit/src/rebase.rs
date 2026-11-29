@@ -31,9 +31,9 @@ use kit_core::ops::conflict_state::{
 use kit_core::ops::merge::Favor;
 pub use kit_core::ops::rebase::RebaseAction;
 use kit_core::ops::rebase::{
-    RebaseError, RebaseState, RefUpdate, autosquash, cleanup_rebase, collect_commits_to_replay,
-    is_rebase_in_progress, is_valid_exec_command, read_state, rebase_dir_path, with_update_refs,
-    write_state,
+    RebaseError, RebaseState, RefUpdate, autosquash, cleanup_rebase,
+    collect_commits_to_replay_within, is_rebase_in_progress, is_valid_exec_command, read_state,
+    rebase_dir_path, with_update_refs, write_state,
 };
 use kit_core::ops::recovery::{self, RecoveryEntry, RecoveryError};
 use kit_core::protocol::escape_terminal_text;
@@ -127,6 +127,9 @@ pub enum Error {
     /// `HEAD` names no branch.
     #[error("cannot rebase with detached HEAD")]
     DetachedHead,
+    /// The shallow record cannot be read or is not canonical.
+    #[error("shallow record: {0}")]
+    Shallow(kit_core::shallow::ShallowError),
     /// The commits to replay cannot be listed.
     #[error("collect commits: {0}")]
     CollectCommits(RebaseError),
@@ -475,8 +478,9 @@ pub fn start(
             Err(e) => return Err(Error::ReadHead(e)),
         }
     };
-    let candidates =
-        collect_commits_to_replay(store, orig_head, stop).map_err(Error::CollectCommits)?;
+    let boundary = kit_core::shallow::read(layout).map_err(Error::Shallow)?;
+    let candidates = collect_commits_to_replay_within(store, &boundary, orig_head, stop)
+        .map_err(Error::CollectCommits)?;
 
     // A branch at the base needs nothing, in both modes. A branch behind the
     // base falls through, and the finish moves it forward.

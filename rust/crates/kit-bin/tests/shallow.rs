@@ -296,3 +296,26 @@ fn cherry_pick_inside_the_window_applies_the_commit() {
     repo.ok(&["cherry-pick", &t1]);
     assert_eq!(std::fs::read(repo.path().join("t.txt")).unwrap(), b"t\n");
 }
+
+#[test]
+fn rebase_onto_a_base_beyond_the_boundary_is_a_typed_error() {
+    let repo = Repo::new();
+    for i in 1..=4 {
+        repo.commit_file("f.txt", format!("{i}\n").as_bytes(), &format!("c{i}"));
+    }
+    let c2 = rev(&repo, "HEAD~2");
+    let c3 = rev(&repo, "HEAD~1");
+    repo.ok(&["switch", "-c", "side", &c2]);
+    repo.commit_file("s.txt", b"s\n", "s1");
+    let s1 = rev(&repo, "HEAD");
+    write_record(&repo, &[&c3, &s1]);
+    repo.ok(&["gc", "--grace-secs", "0"]);
+    let out = repo.run(&["rebase", "main"]);
+    assert!(!out.status.success(), "the base is beyond the boundary");
+    assert!(
+        stderr(&out).contains("beyond the shallow boundary"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(rev(&repo, "HEAD"), s1, "nothing moved");
+}
