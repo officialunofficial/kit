@@ -93,6 +93,30 @@ pub fn verify_pull_tip(
     )
 }
 
+/// Check the signature of each commit of the history of `tip`, with no
+/// earlier verified tip to stop at, as `kit verify --full` and the window
+/// check of a shallow repository do. In a shallow repository the walk stops
+/// at the record and does not follow the parents of its commits
+/// (SPEC-SHALLOW §3.3).
+///
+/// # Errors
+///
+/// The errors of [`verify_pull_tip`].
+pub fn verify_history(
+    layout: &RepoLayout,
+    store: &ObjectStore,
+    tip: &Hash,
+) -> Result<(), SyncError> {
+    let boundary = kit_core::shallow::read(layout)?;
+    crate::verify::verify_history_within(
+        store,
+        &crate::NoopObserver,
+        tip,
+        &mut std::collections::HashSet::new(),
+        Some(&boundary),
+    )
+}
+
 /// Fetch the remote's refs, then fast-forward the current local branch from
 /// `refs/remotes/<remote>/<branch>`. Fresh repos with no local branch tip
 /// initialise from the current branch's remote-tracking ref, or the first

@@ -755,7 +755,7 @@ History / commits:
   In either case, blame prints no attribution. Default emits
   `<short12>\t<line_num>\t<text>` per line; `--format=json` emits JSONL
   with keys `hash`, `line_num`, `author`, `timestamp`, `text`.
-- `kit verify <rev> [--trusted] [--trust-roots <path>]` &mdash; verify the
+- `kit verify <rev> [--trusted] [--trust-roots <path>] [--full]` &mdash; verify the
   signature on a commit, remix, or signed tag. `<rev>` is an object
   hash, a branch/tag name, or `HEAD`; a tag name resolves to its
   annotated-tag object when one exists. By itself this only proves the
@@ -770,7 +770,13 @@ History / commits:
   unless passed explicitly (see `kit trust` below and
   `docs/THREAT-MODEL.md` §5). A verified signature proves the embedded
   signer produced the commit; it does not bind that signer to a person
-  or organization.
+  or organization. `--full` also checks the signature of each commit of
+  the revision's history and prints `ok: history verified`. In a shallow
+  repository `kit verify` checks each commit of the window below the
+  revision and prints one line that names the shallow boundary; the
+  commits beyond it are neither verified nor reported as unsigned, and
+  `--full` exits `65` (`DATAERR`) with a hint to run
+  `kit fetch --unshallow` (SPEC-SHALLOW §3.3).
 - `kit prove <revision> [<path>] [--chunk N | --range OFFSET:LEN]
   [-o FILE] [--format=json]` &mdash; build a disclosure
   bundle proving that `<path>` (repository-relative, split on `/`;
