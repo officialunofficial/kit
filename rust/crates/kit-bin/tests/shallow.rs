@@ -319,3 +319,54 @@ fn rebase_onto_a_base_beyond_the_boundary_is_a_typed_error() {
     );
     assert_eq!(rev(&repo, "HEAD"), s1, "nothing moved");
 }
+
+#[test]
+fn bisect_inside_the_window_finds_the_first_bad_commit() {
+    let (repo, ids) = shallow_at_c3();
+    repo.ok(&["bisect", "start"]);
+    repo.ok(&["bisect", "bad"]);
+    let out = repo.ok(&["bisect", "good", &ids[2]]);
+    let text = format!("{}{}", stdout(&out), stderr(&out));
+    assert!(!text.contains("not found"), "{text}");
+    // c4 and c5 are left; mark the one checked out bad until bisect names
+    // c4.
+    let mut answer = String::new();
+    for _ in 0..3 {
+        let head = rev(&repo, "HEAD");
+        let out = repo.ok(&["bisect", "bad", &head]);
+        answer = format!("{}{}", stdout(&out), stderr(&out));
+        if answer.contains("first bad commit") {
+            break;
+        }
+    }
+    assert!(answer.contains("first bad commit"), "{answer}");
+    assert!(answer.contains(&ids[3][..7]), "{answer}");
+}
+
+#[test]
+fn bisect_that_needs_a_commit_beyond_the_boundary_is_a_typed_error() {
+    let repo = Repo::new();
+    for i in 1..=4 {
+        repo.commit_file("f.txt", format!("{i}\n").as_bytes(), &format!("c{i}"));
+    }
+    let c2 = rev(&repo, "HEAD~2");
+    let c3 = rev(&repo, "HEAD~1");
+    repo.ok(&["switch", "-c", "side", &c2]);
+    repo.commit_file("s.txt", b"s\n", "s1");
+    let s1 = rev(&repo, "HEAD");
+    repo.ok(&["switch", "main"]);
+    write_record(&repo, &[&c3, &s1]);
+    repo.ok(&["gc", "--grace-secs", "0"]);
+    repo.ok(&["bisect", "start"]);
+    repo.ok(&["bisect", "bad"]);
+    let out = repo.run(&["bisect", "good", &s1]);
+    assert!(
+        !out.status.success(),
+        "the range reaches beyond the boundary"
+    );
+    assert!(
+        stderr(&out).contains("beyond the shallow boundary"),
+        "{}",
+        stderr(&out)
+    );
+}
