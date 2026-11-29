@@ -224,7 +224,7 @@ impl ForcePush<'_, '_> {
             // plan compares both values, including an identical-root reset.
             let packmap = self.tx.read_ref(&self.packmap_name)?;
             let head = self.tx.read_ref(&self.head_name)?;
-            let plan = self.tx.deltas.plan(
+            let plan = self.tx.plan(
                 self.store,
                 self.tip,
                 if recovery == Some(RetryReason::LostDeltaBase) {
