@@ -1980,6 +1980,10 @@ attestation support warn once per command and skip the log.
   conformant bridge cannot represent (git-illegal names, remix
   ancestry, non-canonical chunking) are skipped per-ref with a
   warning; an export where everything was skipped exits non-zero.
+  A shallow repository cannot be exported, since the translation needs
+  the history from the roots: the export exits `64` (`USAGE`) before it
+  touches `<dest>`, with a hint to run `kit fetch --unshallow`
+  (SPEC-SHALLOW §10).
   Pushes use per-ref `--force-with-lease` from recorded state under
   `.kit/git/<name>/`; kit-side history rewrites mirror as
   force-pushes. Unless `--no-attest`, each exported head gets a

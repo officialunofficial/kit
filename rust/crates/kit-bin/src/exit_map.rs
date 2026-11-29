@@ -635,9 +635,12 @@ fn git_exit_code(error: &libkit::git::Error) -> u8 {
         | Error::DuplicateImport { .. }
         | Error::BadRefName(_)
         | Error::NothingToExport
-        | Error::TagExists { .. } => exit::USAGE,
-        // A named ref or range is wrong, or the history is damaged.
-        Error::Discover(_)
+        | Error::TagExists { .. }
+        | Error::ShallowExport => exit::USAGE,
+        // A named ref or range is wrong, the history is damaged, or the
+        // shallow record cannot be read.
+        Error::Shallow(_)
+        | Error::Discover(_)
         | Error::RefNotFound(_)
         | Error::NotFastForward { .. }
         | Error::RangeNotACommit(_)

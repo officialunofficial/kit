@@ -106,6 +106,15 @@ pub enum Error {
     /// The worktree lock is held, so the branch cannot move.
     #[error("worktree is busy (another kit command?)")]
     WorktreeBusy(lock::Error),
+    /// An export from a shallow repository, which does not hold the history
+    /// that a translation needs from the roots (SPEC-SHALLOW §10).
+    #[error(
+        "a shallow repository cannot be exported: the translation needs the history beyond the shallow boundary; run kit fetch --unshallow first"
+    )]
+    ShallowExport,
+    /// The shallow record cannot be read.
+    #[error("shallow record: {0}")]
+    Shallow(kit_core::shallow::ShallowError),
     /// The destination of an export is the recorded source of an import.
     #[error(
         "{dest} is a recorded git-import source (state '{state}'); export toward an imported-from upstream would replace its history with a disconnected re-translation. Passthrough export through that state (`--passthrough --remote-name {state}`) is the supported path (SPEC-GIT-BRIDGE §14.2)"
