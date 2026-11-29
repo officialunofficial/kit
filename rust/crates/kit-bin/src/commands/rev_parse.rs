@@ -9,7 +9,8 @@
 //! - `--abbrev-ref <ref>` — print the short symbolic name (`HEAD` → the
 //!   current branch);
 //! - `--show-toplevel` — print the repository root (the dir holding
-//!   `.kit`).
+//!   `.kit`);
+//! - `--is-shallow-repository` — print `true` when `.kit/shallow` exists.
 //!
 //! Resolution reuses the shared revspec grammar (refs, full/short hashes,
 //! `HEAD~n`/`^`, and `<rev>:<path>` for the object at a path in the tree of
@@ -46,6 +47,10 @@ struct RevParseOpts {
     /// Print the repository root and exit.
     #[arg(long = "show-toplevel")]
     show_toplevel: bool,
+    /// Print `true` when the repository is shallow (it has a boundary record,
+    /// SPEC-SHALLOW §4) and `false` otherwise.
+    #[arg(long = "is-shallow-repository")]
+    is_shallow_repository: bool,
     /// Require exactly one revision that resolves to an object. Print its
     /// full id. On any other input print nothing on stdout and exit non-zero.
     #[arg(long, conflicts_with_all = ["abbrev_ref", "show_toplevel"])]
@@ -83,6 +88,16 @@ pub fn run(args: &[String]) -> u8 {
         Ok(layout) => layout,
         Err(code) => return code,
     };
+    if opts.is_shallow_repository {
+        let shallow = match kit_core::shallow::read(&layout) {
+            Ok(boundary) => !boundary.is_empty(),
+            Err(e) => return emit_err(&format!("shallow record: {e}"), exit::DATAERR),
+        };
+        let _ = writeln!(stdout, "{shallow}");
+        if opts.args.is_empty() {
+            return exit::OK;
+        }
+    }
     let store = match ObjectStore::open(&layout) {
         Ok(s) => s,
         Err(e) => return emit_err(&format!("not a kit repo: {e}"), exit::GENERAL_ERROR),

@@ -7,7 +7,7 @@ use kit_core::hash::Hash;
 use kit_core::layout::RepoLayout;
 use kit_core::object::Object;
 use kit_core::ops::graph::AncestorError;
-use kit_core::ops::merge::is_ancestor_strict;
+use kit_core::ops::merge::is_ancestor_within;
 use kit_core::ops::pull_state::PullState;
 use kit_core::protocol::escape_terminal_text;
 use kit_core::refs::{self, Head};
@@ -19,7 +19,6 @@ use crate::fetch::{FetchReport, fetch_objects};
 use crate::lock::{LockWait, acquire_worktree_lock};
 use crate::observer::{Observer, SyncEvent};
 use crate::source::RemoteSource;
-use crate::verify::verify_history_signatures;
 use crate::worktree::{
     Expected, Refusals, check_restore_safe, current_head_tree, ensure_restore_safe_from,
     list_remote_refs_parallel, write_ref_recording_history,
@@ -84,7 +83,38 @@ pub fn verify_pull_tip(
     tip: &Hash,
     observer: &dyn Observer<SyncEvent>,
 ) -> Result<(), SyncError> {
-    verify_history_signatures(store, observer, tip, &mut crate::anchor::load_all(layout))
+    let boundary = kit_core::shallow::read(layout)?;
+    crate::verify::verify_history_within(
+        store,
+        observer,
+        tip,
+        &mut crate::anchor::load_all(layout),
+        Some(&boundary),
+    )
+}
+
+/// Check the signature of each commit of the history of `tip`, with no
+/// earlier verified tip to stop at, as `kit verify --full` and the window
+/// check of a shallow repository do. In a shallow repository the walk stops
+/// at the record and does not follow the parents of its commits
+/// (SPEC-SHALLOW §3.3).
+///
+/// # Errors
+///
+/// The errors of [`verify_pull_tip`].
+pub fn verify_history(
+    layout: &RepoLayout,
+    store: &ObjectStore,
+    tip: &Hash,
+) -> Result<(), SyncError> {
+    let boundary = kit_core::shallow::read(layout)?;
+    crate::verify::verify_history_within(
+        store,
+        &crate::NoopObserver,
+        tip,
+        &mut std::collections::HashSet::new(),
+        Some(&boundary),
+    )
 }
 
 /// Fetch the remote's refs, then fast-forward the current local branch from
@@ -183,9 +213,11 @@ fn land_pull(
         // A missing commit would read as "not a fast-forward" or as "not
         // ahead", so each walk reads every commit and names the one it cannot
         // read. The error keeps the id of the commit it names.
+        let boundary = kit_core::shallow::read(layout)?;
         let ancestor = |ancestor, descendant| {
-            is_ancestor_strict(store, ancestor, descendant).map_err(|e| match e {
+            is_ancestor_within(store, &boundary, ancestor, descendant).map_err(|e| match e {
                 AncestorError::Limit(source) => SyncError::Store(source),
+                AncestorError::BeyondShallowBoundary => SyncError::BeyondShallowBoundary,
                 other => SyncError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, other)),
             })
         };

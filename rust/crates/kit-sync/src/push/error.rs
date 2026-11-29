@@ -19,6 +19,19 @@ pub enum PushError {
         "updates were rejected for branch '{branch}' (non-fast-forward); fetch and merge first, or re-run with --force-with-lease / --force"
     )]
     NonFastForwardPush { branch: String },
+    /// A shallow repository pushed to a ref with no remote head to build
+    /// on. It cannot send the history beyond its boundary (SPEC-SHALLOW §7).
+    #[error(
+        "a shallow repository cannot push a ref the remote does not hold yet: the history beyond the shallow boundary is not here to send; run kit fetch --unshallow first"
+    )]
+    ShallowWithoutBase,
+    /// In a shallow repository, the remote head is not an ancestor of the
+    /// pushed tip inside the window, so the push could omit objects the
+    /// remote lacks (SPEC-SHALLOW §7).
+    #[error(
+        "the remote head is not in this shallow repository's window below the pushed tip, so the push could leave the remote without part of the history; run kit fetch --deepen or --unshallow first"
+    )]
+    ShallowBaseOutsideWindow,
     /// The branch's packmap pointer could not be durably advanced under
     /// sustained concurrent pushes. The branch ref was NOT moved, so the
     /// remote stays consistent; the push is safe to retry.

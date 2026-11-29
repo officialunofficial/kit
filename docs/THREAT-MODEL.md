@@ -108,6 +108,13 @@ kit defends:
   the history of the tracking tip before using it, including when the remote
   no longer lists that branch. A direct
   `kit merge default/main` uses whatever the last fetch published.
+- Shallow history. A clone or fetch with `--depth` holds a window of
+  commits. The tree and the parent IDs of each commit of the window are
+  fixed by the hash chain from the tip, so a remote cannot alter them. The
+  fetch checks the signature of each commit of the window and of no commit
+  beyond it. No command reports a commit beyond the boundary as verified
+  (`specs/SPEC-SHALLOW.md` §3.3). A deepen or `--unshallow` checks each
+  commit it introduces, as a full fetch does.
 
 kit does NOT defend:
 
@@ -116,6 +123,9 @@ kit does NOT defend:
   signer's policy.
 - A user who manually runs `kit config attest.external_signer_path
   /tmp/evil` after cloning. Local choice is the user's responsibility.
+- The signatures of commits beyond the shallow boundary. A shallow repository
+  has not seen them. Run `kit fetch --unshallow` before an audit that needs
+  them.
 
 ### 3.1a Hostile git upstream (`git-bridge` import)
 

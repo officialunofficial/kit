@@ -2,8 +2,14 @@
 //! signed tag.
 //!
 //! ```text
-//! kit verify <rev> [--trusted] [--trust-roots <path>]
+//! kit verify <rev> [--trusted] [--trust-roots <path>] [--full]
 //! ```
+//!
+//! In a shallow repository `kit verify` also checks the signature of each
+//! commit of the window below the revision, and prints one line that names
+//! the boundary: the commits beyond it are not here, so they are neither
+//! verified nor reported as unsigned (SPEC-SHALLOW §3.3). `--full` checks
+//! each commit of the whole history, and fails in a shallow repository.
 //!
 //! By default `kit verify` only proves that the object's own embedded
 //! `signer` public key produced the attached signature — it does NOT
@@ -49,6 +55,11 @@ struct VerifyOpts {
     /// Path to a trust-roots TOML file. Implies `--trusted`.
     #[arg(long, value_name = "PATH")]
     trust_roots: Option<String>,
+    /// Also check the signature of each commit of the revision's history.
+    /// Fails in a shallow repository, which does not hold the history beyond
+    /// its boundary.
+    #[arg(long)]
+    full: bool,
 }
 
 #[must_use]
@@ -99,6 +110,10 @@ pub fn run(args: &[String]) -> u8 {
         let _ = writeln!(stdout, "bad: {e}");
         return exit::DATAERR;
     }
+    let history = match check_history(&layout, &store, &obj, h, opts.full) {
+        Ok(history) => history,
+        Err((msg, code)) => return emit_err(&msg, code),
+    };
 
     let want_trust_check = opts.trusted || opts.trust_roots.is_some();
     if want_trust_check {
@@ -124,6 +139,7 @@ pub fn run(args: &[String]) -> u8 {
                 "ok: signature valid, signer trusted ({})",
                 trust_roots::short_keyid(keyid)
             );
+            history.report(&mut stdout);
             return exit::OK;
         }
         let _ = writeln!(
@@ -136,7 +152,106 @@ pub fn run(args: &[String]) -> u8 {
     }
 
     let _ = writeln!(stdout, "ok: signature valid");
+    history.report(&mut stdout);
     exit::OK
+}
+
+/// What the history check found below a verified object.
+enum History {
+    /// No history was checked: a full repository without `--full`.
+    Unchecked,
+    /// Each commit of the whole history checked.
+    Full,
+    /// Each commit of the window checked; these commits of the record are
+    /// the boundary below the revision.
+    Window(Vec<kit_core::hash::Hash>),
+}
+
+impl History {
+    fn report(&self, out: &mut impl Write) {
+        match self {
+            Self::Unchecked => {}
+            Self::Full => {
+                let _ = writeln!(out, "ok: history verified");
+            }
+            Self::Window(cut) if cut.is_empty() => {
+                let _ = writeln!(out, "ok: history verified");
+            }
+            Self::Window(cut) => {
+                let ids: Vec<String> = cut
+                    .iter()
+                    .map(|id| kit_core::hash::to_hex(id)[..12].to_owned())
+                    .collect();
+                let _ = writeln!(
+                    out,
+                    "ok: history verified to the shallow boundary at {}; the commits beyond it are not here (kit fetch --unshallow fetches and checks them)",
+                    ids.join(", ")
+                );
+            }
+        }
+    }
+}
+
+/// Check the history below `obj` as SPEC-SHALLOW §3.3 asks: the window in a
+/// shallow repository, the whole history with `full`, and nothing else.
+fn check_history(
+    layout: &kit_core::layout::RepoLayout,
+    store: &ObjectStore,
+    obj: &Object,
+    id: kit_core::hash::Hash,
+    full: bool,
+) -> Result<History, (String, u8)> {
+    let boundary = kit_core::shallow::read(layout)
+        .map_err(|e| (format!("shallow record: {e}"), exit::DATAERR))?;
+    if full && !boundary.is_empty() {
+        return Err((
+            "--full needs the whole history, and this repository is shallow; run kit fetch --unshallow first".to_owned(),
+            exit::DATAERR,
+        ));
+    }
+    if !full && boundary.is_empty() {
+        return Ok(History::Unchecked);
+    }
+    let tip = match obj {
+        Object::Tag(t) if t.target_type == kit_core::object::ObjectType::Commit => t.target,
+        Object::Tag(_) => return Ok(History::Unchecked),
+        _ => id,
+    };
+    kit_sync::verify_history(layout, store, &tip)
+        .map_err(|e| (format!("bad: history: {e}"), exit::DATAERR))?;
+    if boundary.is_empty() {
+        return Ok(History::Full);
+    }
+    Ok(History::Window(reached_boundary(store, &boundary, tip)))
+}
+
+/// The commits of `boundary` that a walk from `tip` reaches without
+/// following the parents of a commit in `boundary`, in id order.
+fn reached_boundary(
+    store: &ObjectStore,
+    boundary: &kit_core::shallow::Boundary,
+    tip: kit_core::hash::Hash,
+) -> Vec<kit_core::hash::Hash> {
+    let mut seen = std::collections::HashSet::from([tip]);
+    let mut queue = vec![tip];
+    let mut cut = std::collections::BTreeSet::new();
+    while let Some(id) = queue.pop() {
+        if boundary.contains(&id) {
+            cut.insert(id);
+            continue;
+        }
+        let parents = match store.read_object(&id) {
+            Ok(Object::Commit(c)) => c.parents,
+            Ok(Object::Remix(r)) => r.parents,
+            _ => continue,
+        };
+        for p in parents {
+            if seen.insert(p) {
+                queue.push(p);
+            }
+        }
+    }
+    cut.into_iter().collect()
 }
 
 use super::error as emit_err;

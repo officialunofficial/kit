@@ -1275,3 +1275,122 @@ resend an acknowledged part or advance refs without its upload commitment.
 
 **Enforced by:** request-policy seam tests and both-backend native push tests,
 including multipart interruption and receipt reuse across fresh instances.
+
+## A shallow repository's walks stop at its record
+
+**Always:** `.kit/shallow` is canonical: sorted 64-hex lines with no
+duplicates, each ending in a newline, never empty, at most 1 MiB. A reader
+refuses any other file with a typed error, and a writer replaces it under
+`shallow.lock` by an atomic rename, removing it when the boundary is empty.
+Every history walk (`log`, `rev-list`, `shortlog`, `gc`, `blame`, `bisect`,
+the history check of `closure verify` and of `verify`) treats a commit in the
+record as having no parents. A merge base search, and the search of `rebase`
+for the commits to replay, fails with "the merge base is beyond the shallow
+boundary" when a common ancestor past the record could be nearer than the
+base it found, so it never returns a base it could not prove.
+`closure verify --history` refuses a record that names a reachable commit
+whose parents are all present, or that leaves out a reachable commit with a
+missing parent (SPEC-SHALLOW SH1 and SH2: every object the window reaches
+is present, and the record is exact).
+
+**Because:** a shallow repository lacks the parents of its boundary commits.
+A walk that followed them would fail on a missing object, and a merge that
+guessed a base would merge against the wrong history.
+
+**If violated:** `log` fails or lies about where history starts, `gc`
+refuses a shallow repository or keeps history it was told to drop, and a
+merge runs against a base the repository never saw.
+
+**Enforced by:** `kit_core::shallow` unit and property tests (the parser
+against its encoder, the exact record of SH2 on random graphs), the
+`shallow_record` fuzz target, and `kit-bin/tests/shallow.rs` for each command.
+
+## A shallow window is a function of the commit graph
+
+**Always:** the window of a set of `(tip, depth)` pairs holds exactly the
+commits at a shortest parent distance of less than the depth from some tip,
+and its boundary is the window's commits with a parent in no window, which is
+the record SH2 demands for a repository that holds exactly the window. A
+depth at or above the longest parent path from the tip gives the whole
+history and an empty boundary. The objects sent for a window are each window
+commit and its snapshot closure, less the snapshot closure of each commit the
+client holds (SPEC-SHALLOW SH3 and SH4).
+
+**Because:** the client computes the boundary again from the objects it
+receives and refuses a response whose list differs. That check needs the
+server and the client to compute one answer from one graph.
+
+**If violated:** two servers with the same objects send different windows, a
+client refuses an honest response, or a full-depth clone lacks part of the
+history.
+
+**Enforced by:** `kit_core::shallow::window` property tests against a
+breadth-first reference on random graphs, the SH2 cross-check with
+`exact_record`, and unit tests of `window_objects` and `window_packs` over a
+store.
+
+## A shallow fetch writes objects, then the record, then refs
+
+**Always:** a clone or fetch with a depth, and any fetch in a shallow
+repository, receives and checks every window, checks the signature of each
+window commit when signatures are required, writes the record, and only then
+writes the tracking refs. The record it writes holds each commit of the old
+record or of a new boundary that has a parent outside the store. A deepen
+never removes an object or a ref, and an unshallow ends with every object of
+the remote's history and no record (SPEC-SHALLOW SH5, SH6 and SH8). A crash
+between the objects and the record can leave a record entry whose parents
+all arrived; the walk still stops there, and the next fetch drops it.
+
+**Because:** a ref that names a window before the record lists its boundary
+makes every walk from it fail on a missing parent, and a record written for a
+window that failed its check names commits the store does not hold.
+
+**If violated:** a crash or a hostile remote leaves a ref whose history
+cannot be walked, a commit beyond the boundary counts as checked, or a deepen
+drops history the repository had.
+
+**Enforced by:** `kit-sync/tests/shallow_fetch.rs` (the window and record of a
+shallow clone, deepen, unshallow, a plain fetch that keeps the depth, the
+signature check that stops at the boundary, and a refused window or signature
+that writes no record and no ref, and a fetch killed after each write it
+makes) and `kit-bin/tests/ssh_shallow.rs` over a real `kit serve`, which also
+compares the window and boundary of each depth with `git clone --depth`.
+
+## A push from a shallow repository never leaves the remote short
+
+**Always:** in a shallow repository, every branch push plans its packs only
+after it checks that the remote head of the target branch is present locally
+and is an ancestor of the pushed tip by a walk inside the window. A push with
+no remote head (a new branch or an empty remote), or whose remote head is not
+in the window (a forced push over a remote that moved), fails with a typed
+error before it uploads a pack (SPEC-SHALLOW §7, SH7).
+
+**Because:** a push sends only the objects the remote lacks, judged from its
+head. The remote holds the closure of its own head, so every object the push
+leaves out is there only when that head is in the local window.
+
+**If violated:** the remote publishes a head whose history it cannot rebuild,
+and every clone of it fails on a missing object.
+
+**Enforced by:** `kit-bin/tests/ssh_shallow.rs` (a push onto the clone's own
+window lands with the whole history on the remote; a forced push over a moved
+remote and a push of a new branch are refused, and the remote is unchanged).
+
+## No output names a commit beyond the boundary as verified
+
+**Always:** in a shallow repository, `verify` checks each commit of the window
+below the revision and prints a line that names the boundary, `verify --full`
+fails with `DATAERR`, and `verify-attest` reports an attestation about a commit
+beyond the boundary as beyond it, in its final line and in the JSON
+`beyond_shallow_boundary` field. `git export` refuses a shallow repository
+(SPEC-SHALLOW §3.3, §10, SH9).
+
+**Because:** a shallow repository has not seen the commits beyond its
+boundary, so it cannot have checked their signatures.
+
+**If violated:** a user reads "verified" for history no check covered, or a
+git mirror is written with parents kit never translated.
+
+**Enforced by:** `kit-bin/tests/shallow.rs` (the verify line, `--full`, the
+export refusal) and `kit-bin/tests/attest_roundtrip.rs` (the attestation
+report).

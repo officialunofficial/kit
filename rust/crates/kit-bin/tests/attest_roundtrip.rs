@@ -906,3 +906,60 @@ fn trusted_match_survives_untrusted_envelope_and_predicate_filter_fails_closed()
     filtered[4] = libkit::attestation::DEFAULT_PREDICATE_TYPE;
     assert!(run_in(root, &filtered).status.success());
 }
+
+/// An attestation about a commit beyond the shallow boundary is checked
+/// and reported as beyond the boundary, never as a verified commit
+/// (SPEC-SHALLOW §6, SH9).
+#[test]
+fn verify_attest_reports_a_commit_beyond_the_shallow_boundary() {
+    let td = tempfile::tempdir().unwrap();
+    let root = td.path();
+    init_repo_with_commit(root);
+    let old = head_commit_hex(root);
+    let attest = run_in(
+        root,
+        &["attest", "--algorithm", "ed25519", "--signer", "repo-key"],
+    );
+    assert!(
+        attest.status.success(),
+        "{}",
+        String::from_utf8_lossy(&attest.stderr)
+    );
+    commit_file(root, "README.md", b"hello again\n", "second");
+    let new = head_commit_hex(root);
+    // An attested commit is a gc root, so the envelope steps aside while gc
+    // drops the history beyond the new boundary, and comes back after, as
+    // an attestation fetched for a commit beyond the boundary would.
+    let held = root.join(".kit/attestations").join(&old);
+    let aside = td.path().join("aside");
+    fs::rename(&held, &aside).unwrap();
+    fs::write(root.join(".kit/shallow"), format!("{new}\n")).unwrap();
+    assert!(run_in(root, &["gc", "--grace-secs", "0"]).status.success());
+    assert!(!run_in(root, &["cat-file", "-t", &old]).status.success());
+    fs::rename(&aside, &held).unwrap();
+    write_repo_key_trust_roots(root);
+
+    let out = run_in(
+        root,
+        &[
+            "verify-attest",
+            "--commit",
+            &old,
+            "--trust-roots",
+            ".kit/attest-trust-roots.toml",
+            "--format",
+            "json",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stderr.contains("beyond the shallow boundary"), "{stderr}");
+    assert!(
+        !stderr.contains("ok: at least one attestation verified"),
+        "the commit must not read as verified: {stderr}"
+    );
+    assert!(
+        stdout.contains("\"beyond_shallow_boundary\":true"),
+        "{stdout}"
+    );
+}

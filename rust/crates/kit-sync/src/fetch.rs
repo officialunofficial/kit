@@ -347,7 +347,11 @@ fn check_tip(
 /// or a blob as a leaf and pass it, so a remote could otherwise make a tree
 /// the tip of `origin/main`, and the commands that read the branch later
 /// would fail on it one by one.
-fn ensure_commit_tip(store: &ObjectStore, branch: &str, tip: &Hash) -> Result<(), SyncError> {
+pub(crate) fn ensure_commit_tip(
+    store: &ObjectStore,
+    branch: &str,
+    tip: &Hash,
+) -> Result<(), SyncError> {
     let found = match store.object_type(tip)? {
         ObjectType::Commit | ObjectType::Remix => return Ok(()),
         ObjectType::Blob => "blob",
@@ -518,6 +522,11 @@ pub(crate) fn fetch_objects(
     options: &SyncOptions,
     lock_wait: &LockWait,
 ) -> Result<FetchReport, SyncError> {
+    if crate::shallow_fetch::wants_windows(layout, options)? {
+        return crate::shallow_fetch::fetch_windows(
+            store, layout, source, observer, remote, options, lock_wait,
+        );
+    }
     // The cursor must predate the listing so a write the listing misses
     // changes a later cursor.
     let cursor = source

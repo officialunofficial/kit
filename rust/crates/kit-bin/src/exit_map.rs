@@ -159,7 +159,14 @@ fn rebase_exit_code(error: &rebase::Error) -> u8 {
         rebase::Error::Signing(inner) => signing_exit_code(inner),
         // The todo list contradicts the rules of the command, or a step
         // needs the default editor and there is no terminal for it.
-        rebase::Error::Todo(_) => exit::USAGE,
+        rebase::Error::Todo(_)
+        | rebase::Error::BadExecCommand(_)
+        | rebase::Error::NoSuchUpdateRef(_)
+        | rebase::Error::UpdateRefOfRebasedBranch(_) => exit::USAGE,
+        // A stacked branch moved under the rebase; nothing moved.
+        rebase::Error::StackedBranchMoved(..) => exit::GENERAL_ERROR,
+        // Another tree holds the registry; `--continue` tries again.
+        rebase::Error::Registry(_) => exit::TEMPFAIL,
         rebase::Error::Editor(e) if crate::editor::is_no_terminal(e) => exit::USAGE,
         // An object of the wrong kind, a commit that cannot be encoded, or
         // a `HEAD` that the rebase lost.
@@ -167,7 +174,8 @@ fn rebase_exit_code(error: &rebase::Error) -> u8 {
         | rebase::Error::NoPrecedingCommit
         | rebase::Error::Serialize(_)
         | rebase::Error::HeadMissingAtFinish
-        | rebase::Error::ReadFinalHead(_) => exit::DATAERR,
+        | rebase::Error::ReadFinalHead(_)
+        | rebase::Error::Shallow(_) => exit::DATAERR,
         // State, commits, refs or the recovery log cannot be written.
         rebase::Error::WriteState(_)
         | rebase::Error::DetachHead(_)
@@ -179,7 +187,8 @@ fn rebase_exit_code(error: &rebase::Error) -> u8 {
         | rebase::Error::WriteRef(_)
         | rebase::Error::ReattachHead(_)
         | rebase::Error::RestoreRef(_)
-        | rebase::Error::RestoreHead(_) => exit::CANTCREAT,
+        | rebase::Error::RestoreHead(_)
+        | rebase::Error::UpdateStackedRef(..) => exit::CANTCREAT,
         rebase::Error::InProgress(_)
         | rebase::Error::NoRebaseInProgress
         | rebase::Error::NoSuchCommit { .. }
@@ -266,7 +275,8 @@ fn blame_exit_code(error: &blame::Error) -> u8 {
         // commits that is malformed or too long.
         blame::Error::IgnoreRevNotFound(_)
         | blame::Error::InvalidObjectName(_)
-        | blame::Error::IgnoreFileTooLong { .. } => exit::DATAERR,
+        | blame::Error::IgnoreFileTooLong { .. }
+        | blame::Error::Shallow(_) => exit::DATAERR,
         // An input is missing: a list file, a revision or a file in the tree.
         blame::Error::IgnoreFileUnreadable(_)
         | blame::Error::Revision(_)
@@ -627,9 +637,12 @@ fn git_exit_code(error: &libkit::git::Error) -> u8 {
         | Error::DuplicateImport { .. }
         | Error::BadRefName(_)
         | Error::NothingToExport
-        | Error::TagExists { .. } => exit::USAGE,
-        // A named ref or range is wrong, or the history is damaged.
-        Error::Discover(_)
+        | Error::TagExists { .. }
+        | Error::ShallowExport => exit::USAGE,
+        // A named ref or range is wrong, the history is damaged, or the
+        // shallow record cannot be read.
+        Error::Shallow(_)
+        | Error::Discover(_)
         | Error::RefNotFound(_)
         | Error::NotFastForward { .. }
         | Error::RangeNotACommit(_)
@@ -1020,7 +1033,7 @@ mod tests {
                 exit::CONFIG_ERROR,
             ),
             (
-                rebase::Error::Todo(TodoError::EditUnsupported).into(),
+                rebase::Error::Todo(TodoError::MissingCommand("exec".to_owned())).into(),
                 exit::USAGE,
             ),
             (rebase::Error::HeadMissingAtFinish.into(), exit::DATAERR),

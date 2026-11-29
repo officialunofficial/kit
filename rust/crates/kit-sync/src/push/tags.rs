@@ -1053,7 +1053,7 @@ impl TagPush<'_, '_> {
                     Advance::LostBase(_) if !renewed => {
                         renewed = true;
                         graft = None;
-                        plan = self.tx.deltas.plan_tips(self.store, &tips, None)?;
+                        plan = self.tx.plan_tips(self.store, &tips, None)?;
                         if !self.fits_one_advance(&plan)? {
                             self.reject_rest(&local, &mut members, &TagPushRejection::TooLarge);
                             return Ok(());
@@ -1091,7 +1091,7 @@ impl TagPush<'_, '_> {
             Some(old) if store_holds_closure(self.store, old)? => Some(peel(self.store, old)?),
             _ => None,
         };
-        let plan = self.tx.deltas.plan_tips(self.store, &[local.value], base)?;
+        let plan = self.tx.plan_tips(self.store, &[local.value], base)?;
         if plan.is_empty()
             && let Some(old) = old
         {
@@ -1107,7 +1107,7 @@ impl TagPush<'_, '_> {
         for again in [false, true] {
             let plan = match plan.take() {
                 Some(plan) => plan,
-                None => self.tx.deltas.plan_tips(self.store, &[local.value], base)?,
+                None => self.tx.plan_tips(self.store, &[local.value], base)?,
             };
             if !self.fits_one_advance(&plan)? {
                 self.reject(local, TagPushRejection::TooLarge);

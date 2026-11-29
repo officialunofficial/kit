@@ -83,6 +83,12 @@ pub fn export(
     observer: &dyn Observer<Event>,
 ) -> Result<Outcome, Error> {
     let store = ObjectStore::open(layout).map_err(Error::OpenRepository)?;
+    if !kit_core::shallow::read(layout)
+        .map_err(Error::Shallow)?
+        .is_empty()
+    {
+        return Err(Error::ShallowExport);
+    }
     git_version()?;
     validate_url(request.dest)?;
 

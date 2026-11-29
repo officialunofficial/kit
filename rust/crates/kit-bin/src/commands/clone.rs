@@ -7,8 +7,9 @@
 //! `remote_dispatch::open`. `--sparse` is implemented (behind the
 //! `sparse-checkout` feature): the patterns are persisted to
 //! `.kit/sparse-checkout` and a verifiable sparse checkout is performed
-//! after the pull. `--depth` (shallow clone) is not supported and is
-//! rejected rather than silently ignored.
+//! after the pull. `--depth N` makes a shallow clone (SPEC-SHALLOW): it
+//! fetches the last N commits of each branch from a remote that builds
+//! packs, and records the boundary in `.kit/shallow`.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -27,8 +28,10 @@ use crate::remote_dispatch;
     about = "Initialise a new repo and pull from a remote URL."
 )]
 struct CloneOpts {
-    /// Not supported. A clone holds the full history.
-    #[arg(long, value_name = "N")]
+    /// Fetch only the last N commits of each branch (a shallow clone), and
+    /// record the boundary in `.kit/shallow`. The remote must build packs:
+    /// `kit+https` or `kit+ssh`.
+    #[arg(long, value_name = "N", value_parser = depth_parser())]
     depth: Option<u32>,
     /// One or more sparse-checkout patterns.
     /// Pulls the full ref set + reachable pack, then runs the
@@ -80,17 +83,18 @@ pub fn run(args: &[String]) -> u8 {
         Ok(o) => o,
         Err(code) => return code,
     };
-    if opts.depth.is_some() {
-        return super::usage_error(
-            "kit clone: --depth is not supported; a clone holds the full history so that \
-             every commit verifies with its ancestors",
-        );
+    #[cfg(feature = "sparse-checkout")]
+    if opts.depth.is_some() && !opts.sparse.is_empty() {
+        return super::usage_error("kit clone: --depth cannot be used with --sparse");
     }
     // `--sparse` no longer rejects — the patterns are persisted to
     // `.kit/sparse-checkout` after the pack pull lands, and the next
     // `kit checkout` honours them. Sparse fetch over the wire is
     // wired through `kit checkout --sparse` itself.
-    let url = opts.url.as_str();
+    // A path to a closure export's manifest clones as the `kit+closure://`
+    // URL of its directory, and that URL is what the config records.
+    let closure = libkit::transfer::closure_url(&opts.url);
+    let url = closure.as_deref().unwrap_or(&opts.url);
     let origin_name = match validate_clone_inputs(&opts) {
         Ok(name) => name,
         Err(code) => return code,
@@ -210,12 +214,16 @@ pub fn run(args: &[String]) -> u8 {
                         opts.tags.fetch_tags(),
                         &merged,
                         opts.attestations.settings(&merged, url),
+                        opts.depth.map(kit_sync::Depth::Exact),
                         progress.terminal(),
                     )
                 })
                 .and_then(|result| result);
             drop(progress);
             outcome
+        }
+        Err(e @ libkit::transfer::Error::Closure(_)) => {
+            return emit_err(&format!("open remote: {e}"), exit::DATAERR);
         }
         Err(e) => return emit_err(&format!("open remote: {e}"), exit::PROTOCOL_ERROR),
     };
@@ -353,10 +361,18 @@ fn clone_init_exit_code(error: &kit_sync::CloneInitError) -> u8 {
     }
 }
 
+/// The values of a depth flag: from 1 to 2^31 - 1 (SPEC-SHALLOW §8.2).
+pub(super) fn depth_parser() -> clap::builder::RangedI64ValueParser<u32> {
+    clap::value_parser!(u32).range(1..=i64::from(kit_core::shallow::MAX_DEPTH))
+}
+
 fn derive_dir_from_url(url: &str) -> String {
     let trimmed = url.trim_end_matches('/');
     let last = trimmed.rsplit('/').next().unwrap_or(trimmed);
-    let stripped = last.strip_suffix(".kit").unwrap_or(last);
+    let stripped = last
+        .strip_suffix(".kit")
+        .or_else(|| last.strip_suffix(".closure"))
+        .unwrap_or(last);
     if stripped.is_empty() {
         "repo".to_string()
     } else {
@@ -371,6 +387,7 @@ fn scheme_of(url: &str) -> Option<&'static str> {
         ("kit+s3://", "s3"),
         ("kit+ssh://", "ssh"),
         ("kit+memory://", "memory"),
+        ("kit+closure://", "closure"),
     ] {
         if url.starts_with(prefix) {
             return Some(kind);

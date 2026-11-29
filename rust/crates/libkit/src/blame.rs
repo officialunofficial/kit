@@ -44,6 +44,9 @@ pub enum Error {
     /// or to skip commits.
     #[error("--reverse cannot be combined with -M/-C or --ignore-rev/--ignore-revs-file")]
     ReverseWithDetection,
+    /// The shallow record cannot be read or is not canonical.
+    #[error("shallow record: {0}")]
+    Shallow(kit_core::shallow::ShallowError),
     /// `ignore_rev_precise` is set, and the request names no commit to skip.
     #[error("--ignore-rev-precise requires --ignore-rev or --ignore-revs-file")]
     PreciseWithoutIgnore,
@@ -146,6 +149,7 @@ pub fn blame(repo: &Repo, request: &Request<'_>) -> Result<BlameResult, Error> {
         ignore_revs: Arc::new(collect_ignore_revs(repo, request)?),
         ignore_rev_precise: request.ignore_rev_precise,
         first_parent: request.first_parent,
+        shallow: Arc::new(kit_core::shallow::read(repo.layout()).map_err(Error::Shallow)?),
     };
 
     let mut result = if request.reverse {

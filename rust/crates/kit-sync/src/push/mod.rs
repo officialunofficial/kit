@@ -69,6 +69,9 @@ struct PushContext<'a> {
     deltas: DeltaEncoder,
     spool_dir: std::path::PathBuf,
     record: Option<RefCell<PushRecord>>,
+    /// The local shallow record. A push from a shallow repository plans only
+    /// against a remote head inside its window (SPEC-SHALLOW §7).
+    boundary: kit_core::shallow::Boundary,
 }
 impl<'a> PushContext<'a> {
     fn new(
@@ -93,7 +96,59 @@ impl<'a> PushContext<'a> {
             ),
             spool_dir,
             record: None,
+            boundary: kit_core::shallow::Boundary::default(),
         }
+    }
+
+    /// The plan of `tips` against `base`. In a shallow repository `base`
+    /// must be a local commit and an ancestor of each tip inside the window,
+    /// so that every object the plan leaves out is on the remote
+    /// (SPEC-SHALLOW §7). Otherwise the push stops here, before any upload.
+    fn plan_tips(
+        &self,
+        store: &ObjectStore,
+        tips: &[Hash],
+        base: Option<Hash>,
+    ) -> Result<transfer::PackPlan, PushError> {
+        if !self.boundary.is_empty() {
+            let base = base.ok_or(PushError::ShallowWithoutBase)?;
+            for tip in tips {
+                let inside = store.contains(&base)
+                    && match kit_core::ops::merge::is_ancestor_within(
+                        store,
+                        &self.boundary,
+                        base,
+                        *tip,
+                    ) {
+                        Ok(inside) => inside,
+                        Err(kit_core::ops::graph::AncestorError::BeyondShallowBoundary) => false,
+                        Err(kit_core::ops::graph::AncestorError::Limit(source)) => {
+                            return Err(SyncError::Store(source).into());
+                        }
+                        Err(other) => {
+                            return Err(SyncError::Io(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                other,
+                            ))
+                            .into());
+                        }
+                    };
+                if !inside {
+                    return Err(PushError::ShallowBaseOutsideWindow);
+                }
+            }
+        }
+        Ok(self.deltas.plan_tips(store, tips, base)?)
+    }
+
+    /// [`Self::plan_tips`] for one tip.
+    fn plan(
+        &self,
+        store: &ObjectStore,
+        tip: Hash,
+        base: Option<Hash>,
+    ) -> Result<transfer::PackPlan, PushError> {
+        self.plan_tips(store, &[tip], base)
     }
 
     /// A context for tests that build no pack.
@@ -106,6 +161,7 @@ impl<'a> PushContext<'a> {
             deltas: DeltaEncoder::new(spool_dir.clone()),
             spool_dir,
             record: None,
+            boundary: kit_core::shallow::Boundary::default(),
         }
     }
 }
@@ -302,6 +358,7 @@ pub fn push(
     store.set_sync_policy(options.sync_policy);
     let mut tx = PushContext::new(source, options.control.observer, &store);
     tx.record = Some(RefCell::default());
+    tx.boundary = kit_core::shallow::read(&layout).map_err(SyncError::from)?;
     let mut report = {
         // Held until the last tracking ref is written, as a fetch holds it:
         // a gc that runs during the push deletes nothing, so a tracking ref
@@ -658,7 +715,7 @@ fn run_steps(
         return single(None, pack_payload_cap);
     };
     tx.observer.event(&SyncEvent::PushPlanning { done: 0 });
-    let plan = tx.deltas.plan(store, tip, remote_tip)?;
+    let plan = tx.plan(store, tip, remote_tip)?;
     tx.observer.event(&SyncEvent::PushPlanning {
         done: plan.raw.len() + plan.deltas.len(),
     });
@@ -1044,7 +1101,7 @@ fn plan_branch(
     // (the remote already holds this closure) yields an empty plan and takes
     // the cheap head-only path below WITHOUT walking the packmap chain. Only
     // a push that actually has objects to send pays the O(depth) chain probe.
-    Ok(Some(tx.deltas.plan(store, tip, remote_tip)?))
+    Ok(Some(tx.plan(store, tip, remote_tip)?))
 }
 
 /// The per-pack payload cap: `requested`, bounded by the pack format and

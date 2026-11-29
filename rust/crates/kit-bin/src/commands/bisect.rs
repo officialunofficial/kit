@@ -10,7 +10,7 @@ use std::process::Command;
 use kit_core::hash::Hash;
 use kit_core::layout::RepoLayout;
 use kit_core::ops::bisect::{
-    BisectState, BisectStep, cleanup_bisect, is_bisect_in_progress, next_step, read_state,
+    BisectState, BisectStep, cleanup_bisect, is_bisect_in_progress, next_step_in, read_state,
     write_state,
 };
 use kit_core::refs::{self, Head};
@@ -155,7 +155,7 @@ fn mark(store: &ObjectStore, layout: &RepoLayout, arg: Option<&str>, good: bool)
     }
     // The walk of the candidates needs no lock.
     drop(lock);
-    report_step(store, &state)
+    report_step(store, layout, &state)
 }
 
 fn skip(store: &ObjectStore, layout: &RepoLayout) -> u8 {
@@ -171,7 +171,7 @@ fn skip(store: &ObjectStore, layout: &RepoLayout) -> u8 {
         Err(e) => return emit_err(&format!("read state: {e}"), exit::GENERAL_ERROR),
     };
     // Determine the current midpoint to skip.
-    let current_mid = match next_step(store, &state) {
+    let current_mid = match next_step_in(store, layout, &state) {
         Ok(BisectStep::Testing { hash, .. }) => hash,
         Ok(_) => {
             // Nothing to skip: either already found or not enough data.
@@ -195,7 +195,7 @@ fn skip(store: &ObjectStore, layout: &RepoLayout) -> u8 {
         format::short_hash(&current_mid, 12)
     );
     drop(stderr);
-    report_step(store, &state)
+    report_step(store, layout, &state)
 }
 
 fn reset(layout: &RepoLayout) -> u8 {
@@ -287,7 +287,7 @@ fn run_automated(store: &ObjectStore, cwd: &Path, layout: &RepoLayout, argv: &[S
             return emit_err("bisect run: did not converge", exit::GENERAL_ERROR);
         }
 
-        let hash = match next_step(store, &state) {
+        let hash = match next_step_in(store, layout, &state) {
             Ok(BisectStep::Testing { hash, remaining }) => {
                 let mut stderr = std::io::stderr().lock();
                 let _ = writeln!(
@@ -419,8 +419,8 @@ fn checkout(_cwd: &Path, target: &str, state: &BisectState) -> Result<(), u8> {
     if code == exit::OK { Ok(()) } else { Err(code) }
 }
 
-fn report_step(store: &ObjectStore, state: &BisectState) -> u8 {
-    match next_step(store, state) {
+fn report_step(store: &ObjectStore, layout: &RepoLayout, state: &BisectState) -> u8 {
+    match next_step_in(store, layout, state) {
         Ok(BisectStep::NeedMore) => {
             let mut stderr = std::io::stderr().lock();
             let _ = writeln!(
