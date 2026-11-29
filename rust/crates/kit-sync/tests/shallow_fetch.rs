@@ -514,3 +514,135 @@ fn a_fetch_fills_the_history_a_remote_added_past_the_depth() {
         "main fast-forwards inside the window"
     );
 }
+
+/// The parents of `id` in `store`, or `None` when it is absent.
+fn parents_in(store: &ObjectStore, id: &Hash) -> Option<Vec<Hash>> {
+    match store.read_object(id).ok()? {
+        Object::Commit(c) => Some(c.parents),
+        _ => None,
+    }
+}
+
+/// SH1 and SH2 for the refs on disk in `work`: every commit they reach is
+/// present, and the record names exactly the reached commits with an absent
+/// parent. After a crash (`interrupted`), a record entry may be stale: the
+/// fetch stored the parents of a boundary commit and was killed before it
+/// rewrote the record. The walk still stops there, so that is safe, and the
+/// next fetch drops the entry (SPEC-SHALLOW §5, SH8).
+fn assert_closed(work: &Path, what: &str, interrupted: bool) {
+    let layout = RepoLayout::single(work);
+    let store = ObjectStore::open(&layout).unwrap();
+    let tips: Vec<Hash> = [refs::read_ref(&layout, "main").unwrap(), tracking(work)]
+        .into_iter()
+        .flatten()
+        .collect();
+    let boundary = shallow::read(&layout).unwrap();
+    match shallow::check(&tips, &boundary, |id| parents_in(&store, id)) {
+        Ok(()) => {}
+        Err(shallow::Violation::Whole(id)) if interrupted => {
+            // Check the rest with the stale entry kept as a cut.
+            let mut seen = BTreeSet::new();
+            let mut stack = tips.clone();
+            while let Some(c) = stack.pop() {
+                if !seen.insert(c) {
+                    continue;
+                }
+                let ps = parents_in(&store, &c).unwrap_or_else(|| {
+                    panic!(
+                        "{what}: {} is reachable but missing",
+                        kit_core::hash::to_hex(&c)
+                    )
+                });
+                if boundary.contains(&c) {
+                    continue;
+                }
+                for p in &ps {
+                    assert!(
+                        parents_in(&store, p).is_some(),
+                        "{what}: {} is missing parent {} outside the record",
+                        kit_core::hash::to_hex(&c),
+                        kit_core::hash::to_hex(p)
+                    );
+                }
+                stack.extend(ps);
+            }
+            assert!(boundary.contains(&id), "{what}");
+        }
+        Err(v) => panic!("{what}: {v}"),
+    }
+}
+
+/// SH8: a fetch that deepens and takes new commits is killed after each
+/// write it makes to the drive in turn. Whatever it left, the refs on disk
+/// reach only present commits and the record is exact for them, and the same
+/// fetch run again completes with the same invariants.
+#[test]
+fn a_fetch_killed_at_any_write_leaves_the_refs_on_disk_closed() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use kit_core::fault::{self, SyncStep};
+
+    fn under(step: &SyncStep, root: &Path) -> bool {
+        match step {
+            SyncStep::DirBarrier(p)
+            | SyncStep::DeviceFlush(p)
+            | SyncStep::Writeout(p)
+            | SyncStep::Flush(p) => p.starts_with(root),
+        }
+    }
+
+    // Run the fetch with a hook that counts the writes under `work` and
+    // kills it at write number `kill_at`.
+    fn run(server: &Server, work: &Path, kill_at: Option<usize>) -> usize {
+        let seen = Arc::new(AtomicUsize::new(0));
+        let _hook = {
+            let (seen, root) = (Arc::clone(&seen), work.to_path_buf());
+            fault::on_sync(move |step| {
+                if !under(step, &root) {
+                    return;
+                }
+                let n = seen.fetch_add(1, Ordering::SeqCst);
+                assert!(Some(n) != kill_at, "the fetch is killed at write {n}");
+            })
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            fetch_with(server, work, Some(Depth::Deepen(1)))
+        }));
+        if kill_at.is_none() {
+            result.unwrap().unwrap();
+        }
+        seen.load(Ordering::SeqCst)
+    }
+
+    fn setup() -> (Server, TempDir) {
+        let server = Server::with_line(5);
+        let dir = TempDir::new().unwrap();
+        shallow_clone(&server, &dir.path().join("work"), 2).unwrap();
+        server.commit(true);
+        server.commit(true);
+        (server, dir)
+    }
+
+    let writes = {
+        let (server, dir) = setup();
+        let work = dir.path().join("work");
+        let writes = run(&server, &work, None);
+        assert_closed(&work, "an uninterrupted fetch", false);
+        assert_eq!(tracking(&work), Some(server.c(6)));
+        writes
+    };
+    assert!(writes > 2, "the fetch writes objects, the record and a ref");
+
+    for kill_at in 0..writes {
+        let (server, dir) = setup();
+        let work = dir.path().join("work");
+        run(&server, &work, Some(kill_at));
+        assert_closed(&work, &format!("killed at write {kill_at}"), true);
+
+        fetch_with(&server, &work, Some(Depth::Deepen(1))).unwrap();
+        assert_closed(&work, &format!("rerun after write {kill_at}"), false);
+        assert_eq!(tracking(&work), Some(server.c(6)), "{kill_at}");
+    }
+}
