@@ -244,3 +244,78 @@ fn a_depth_of_zero_and_conflicting_flags_are_refused() {
     let out = fx.run(&fx.source(), &["fetch", "--deepen", "1", "--depth", "2"]);
     assert_eq!(out.status.code(), Some(64), "{}", stderr(&out));
 }
+
+/// The subjects of `main` in a full clone of the served remote.
+fn remote_subjects(fx: &Fixture) -> Vec<String> {
+    let check = fx.work.path().join("check");
+    ok(
+        &fx.run(
+            fx.work.path(),
+            &["clone", &fx.url(), check.to_str().unwrap()],
+        ),
+        "full clone of the remote",
+    );
+    let out = fx.run(&check, &["log", "--oneline"]);
+    ok(&out, "log");
+    stdout(&out)
+        .lines()
+        .map(|l| l.split_once(' ').unwrap().1.to_owned())
+        .collect()
+}
+
+/// Commit `name` with `body` in the shallow clone.
+fn clone_commit(fx: &Fixture, body: &str, subject: &str) {
+    let dir = fx.clone_dir();
+    fs::write(dir.join("g.txt"), body).unwrap();
+    ok(&fx.run(&dir, &["add", "."]), "add");
+    ok(&fx.run(&dir, &["commit", "-m", subject]), "commit");
+}
+
+#[test]
+fn a_push_from_a_shallow_clone_onto_its_own_window_lands() {
+    let fx = Fixture::new();
+    ok(&fx.shallow_clone("1"), "clone --depth 1");
+    ok(&fx.run(&fx.clone_dir(), &["keygen"]), "keygen");
+    clone_commit(&fx, "x\n", "x1");
+    ok(&fx.run(&fx.clone_dir(), &["push"]), "push");
+    // The remote still holds the whole history under the new commit.
+    assert_eq!(remote_subjects(&fx), ["x1", "c3", "c2", "c1"]);
+    assert_eq!(fx.is_shallow(&fx.clone_dir()), "true");
+}
+
+#[test]
+fn a_forced_push_over_a_remote_that_moved_is_refused() {
+    let fx = Fixture::new();
+    ok(&fx.shallow_clone("1"), "clone --depth 1");
+    ok(&fx.run(&fx.clone_dir(), &["keygen"]), "keygen");
+    fx.commit(4);
+    ok(&fx.run(&fx.source(), &["push", "origin"]), "push c4");
+    clone_commit(&fx, "x\n", "x1");
+    let out = fx.run(&fx.clone_dir(), &["push", "--force"]);
+    assert!(!out.status.success(), "a forced push must not land");
+    assert!(
+        stderr(&out).contains("shallow"),
+        "the refusal names the shallow boundary: {}",
+        stderr(&out)
+    );
+    // The remote head did not move, and its history is whole.
+    assert_eq!(remote_subjects(&fx), ["c4", "c3", "c2", "c1"]);
+}
+
+#[test]
+fn a_push_of_a_new_branch_from_a_shallow_clone_is_refused() {
+    let fx = Fixture::new();
+    ok(&fx.shallow_clone("1"), "clone --depth 1");
+    ok(&fx.run(&fx.clone_dir(), &["keygen"]), "keygen");
+    ok(
+        &fx.run(&fx.clone_dir(), &["switch", "-c", "topic"]),
+        "switch -c",
+    );
+    clone_commit(&fx, "t\n", "t1");
+    let out = fx.run(&fx.clone_dir(), &["push", "default", "topic"]);
+    assert!(
+        !out.status.success(),
+        "a new branch has no remote head to check"
+    );
+    assert!(stderr(&out).contains("shallow"), "{}", stderr(&out));
+}
