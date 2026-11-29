@@ -235,3 +235,17 @@ fn verify_full_checks_the_whole_history_of_a_full_repository() {
     assert!(text.contains("history verified"), "{text}");
     assert!(!text.contains("shallow"), "{text}");
 }
+
+/// Export translates the whole history from the roots, which a shallow
+/// repository does not hold (SPEC-SHALLOW §10).
+#[cfg(feature = "git-bridge")]
+#[test]
+fn git_export_refuses_a_shallow_repository() {
+    let (repo, _) = shallow_at_c3();
+    let root = tempfile::tempdir().unwrap();
+    let mirror = root.path().join("mirror");
+    let out = repo.run(&["git", "export", mirror.to_str().unwrap()]);
+    assert!(!out.status.success(), "a shallow export must not run");
+    assert!(stderr(&out).contains("shallow"), "{}", stderr(&out));
+    assert!(!mirror.exists(), "the refusal comes before the mirror exists");
+}
