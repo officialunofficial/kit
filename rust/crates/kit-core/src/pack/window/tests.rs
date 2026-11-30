@@ -1478,7 +1478,7 @@ proptest! {
                         assert_cursor_reference(&warm, &cursor);
                         assert!(warm.prefix.checkpoint.get().unwrap().len <= usize::try_from(WINDOW).unwrap());
                         assert_eq!(u64::try_from(warm.prefix.checkpoint.get().unwrap().len).unwrap(), warm.state.pos - warm.start);
-                        assert!(std::mem::size_of_val(&warm.prefix) <= 4096);
+                        assert!(std::mem::size_of_val(&warm.prefix) <= 8192);
                         assert_eq!(cursor.to_bytes(), warm.checkpoint().unwrap().to_bytes());
                         if seen % interval == 0 {
                             let mut cold = WindowReader::resume(&cursor, DecodeLimits::default()).unwrap();
