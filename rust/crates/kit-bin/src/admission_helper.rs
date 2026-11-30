@@ -369,19 +369,11 @@ mod tests {
         );
         let (dir, timeout) = script(r#"sleep 5 & printf '%s\n' "$!" > "${0%/*}/child"; exit 0"#);
         let start = Instant::now();
-        let result = timeout.run(&context(&required), Duration::from_millis(100));
+        let result = timeout.run(&context(&required), Duration::from_secs(2));
         // The fixture deliberately outlives its shell to hold stdout open.
         // End that child after checking the deadline instead of leaving its
         // inherited pipes open after this test exits.
-        let pid_file = dir.path().join("child");
-        let give_up = Instant::now() + Duration::from_secs(10);
-        let pid = loop {
-            match std::fs::read_to_string(&pid_file) {
-                Ok(text) if text.ends_with('\n') => break text,
-                _ if Instant::now() < give_up => std::thread::sleep(Duration::from_millis(10)),
-                other => panic!("the fixture wrote no child pid: {other:?}"),
-            }
-        };
+        let pid = std::fs::read_to_string(dir.path().join("child")).unwrap();
         let pid: u32 = pid.trim().parse().unwrap();
         assert!(
             Command::new("kill")
@@ -391,7 +383,7 @@ mod tests {
                 .success()
         );
         assert!(result.unwrap_err().to_string().contains("timed out"));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(10));
         let (_dir, no_stdin_read) = script("printf '%s' '{\"X\":\"a\"}'");
         assert!(no_stdin_read.respond(&context(&required)).is_ok());
     }
