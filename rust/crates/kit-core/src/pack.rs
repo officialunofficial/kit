@@ -472,6 +472,9 @@ pub struct UnpackReport {
     /// the length of each object's bytes: the objects whose signatures a
     /// fetch checks.
     pub signed: Vec<(Hash, u32)>,
+    /// Each delta entry's target and base, in pack order. Filled exactly when
+    /// [`Self::stored`] is.
+    pub deltas: Vec<(Hash, Hash)>,
 }
 
 impl UnpackReport {
@@ -2975,6 +2978,9 @@ fn replay_window<'p, 'b>(
                     stream.as_ref(),
                 )?;
                 report.delta_count += 1;
+                if keep_stored {
+                    report.deltas.push((staged.hash, base));
+                }
                 report.note(staged, keep_stored);
             }
         }
@@ -4731,8 +4737,8 @@ mod tests {
             std::collections::HashMap::new();
         let mut report = UnpackReport::default();
         for entry in entries {
-            let (bytes, is_delta) = match entry {
-                PackEntry::Raw { bytes } => (bytes, false),
+            let (bytes, delta_base) = match entry {
+                PackEntry::Raw { bytes } => (bytes, None),
                 PackEntry::Delta { base, stream } => {
                     if let std::collections::hash_map::Entry::Vacant(entry) = in_pack.entry(base) {
                         if !store.contains(&base) {
@@ -4745,7 +4751,7 @@ mod tests {
                     validate_delta_result_size(&stream)?;
                     (
                         Cow::Owned(delta::decode(in_pack[&base].as_ref(), &stream)?),
-                        true,
+                        Some(base),
                     )
                 }
             };
@@ -4753,8 +4759,9 @@ mod tests {
             let hash = crate::object::id_from_object(&obj, &bytes);
             batch.write_prehashed(hash, &[bytes.as_ref()])?;
             in_pack.insert(hash, bytes);
-            if is_delta {
+            if let Some(base) = delta_base {
                 report.delta_count += 1;
+                report.deltas.push((hash, base));
             } else {
                 report.raw_count += 1;
             }
