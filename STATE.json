@@ -1,8 +1,7 @@
 {
-  "last_commonware_release": null,
-  "last_findings": "2026-11-27 (Fri): main green. Updated branches of 324, 309, 262, 233, 220, 195, 152 (main moved again). Commented on 309, 220, 195: only kit-ci-pr and kit-connect-pr (need maintainer /gcbrun) block merge. Next run: judge reruns; merge any with all ran checks green and MERGEABLE, otherwise leave.",
+  "last_commonware_release": "v2026.11.0",
+  "last_findings": "2026-11-30 (Mon): main green. Dependabot PRs 333 and 334 failed dependency-version check and a kit-core size test; bundled into 335 (manifest bounds, prefix bound 8192). cargo-audit and cargo-outdated are not installed; the scheduled Rust security run passed. Commonware already at v2026.11.0. Next run: merge 335 if MERGEABLE and green apart from /gcbrun checks.",
   "lessons": [
-    "The state branch did not exist on first run; create it from main.",
     "Force-push to a PR branch is denied in this environment; use update_pull_request_branch, or open a replacement PR from a new branch.",
     "commonwarexyz/monorepo is not readable through the GitHub tools; fetch its releases page with WebFetch instead.",
     "Replacing a conflicted PR: rebase locally, push a new branch, open a new PR, comment and close the old one. Do not cite PR numbers in the new PR body (AGENTS.md).",
@@ -21,6 +20,7 @@
     "The fmt job also runs check-dependency-versions.py; a stale PR base fails it with Cargo.lock mismatches, and cargo fmt shows no diff. Update the branch, do not reformat.",
     "PRs still show mergeable unknown after update_pull_request_branch for many minutes; one run cannot both update and merge, so merge on the next run.",
     "kit-ci-pr and kit-connect-pr start only on a maintainer /gcbrun comment (action_required until then); do not post it, and do not treat it as a failure to fix.",
-    "Every merge to main makes open PR bases stale again; with required /gcbrun checks pending, PRs cannot merge unattended, so keep updates to one per day and avoid repeat comments."
+    "Every merge to main makes open PR bases stale again; with required /gcbrun checks pending, PRs cannot merge unattended, so keep updates to one per day and avoid repeat comments.",
+    "A cargo test --workspace debug build can fill the disk (50G target); set CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 and rm -rf rust/target when full."
   ]
 }
