@@ -373,7 +373,15 @@ mod tests {
         // The fixture deliberately outlives its shell to hold stdout open.
         // End that child after checking the deadline instead of leaving its
         // inherited pipes open after this test exits.
-        let pid = std::fs::read_to_string(dir.path().join("child")).unwrap();
+        let pid_file = dir.path().join("child");
+        let give_up = Instant::now() + Duration::from_secs(10);
+        let pid = loop {
+            match std::fs::read_to_string(&pid_file) {
+                Ok(text) if text.ends_with('\n') => break text,
+                _ if Instant::now() < give_up => std::thread::sleep(Duration::from_millis(10)),
+                other => panic!("the fixture wrote no child pid: {other:?}"),
+            }
+        };
         let pid: u32 = pid.trim().parse().unwrap();
         assert!(
             Command::new("kill")
