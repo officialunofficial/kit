@@ -1439,6 +1439,56 @@ delete (§6.3).
 | S3 | Refused before any request of its own (§6.3) |
 | Connect | `UpdateRef` with `delete`; `delete_refs` is one `AdvanceRefs` with `delete` |
 
+### 7.4 Merging a branch's packs
+
+A re-baseline (§7.2) bounds the depth of a chain but keeps one pack per
+push, so a fetch into an empty repository downloads one pack per push, and
+a chain that lists more than 4,096 packs appends again. A merge replaces
+the chain with one node that lists fewer packs. It is a separate step that a
+client with write access runs on demand (`kit remote compact`); a push never
+runs it, and a remote where nobody runs it stays correct.
+
+A merge of branch `b`:
+
+1. reads the packmap `p` and the head `h`;
+2. walks the chain from `p` and lists its packs oldest first, a pack listed
+   twice once;
+3. downloads each pack, checks it against its key, and decodes it into the
+   local store with its delta bases from the packs before it;
+4. writes packs that hold exactly the objects of those packs: each object
+   once, at its first entry, raw or as a delta over an object that comes
+   before it in the merged packs, so a reader that applies them oldest first
+   resolves every base;
+5. uploads those packs and one node with no `prev` that lists them;
+6. advances `refs/heads/b` from `Match(h)` to `h` and the packmap from
+   `Match(p)` to the node, with the packs and the node as the advance's
+   upload commitments (one `advance_refs` call).
+
+The merged chain holds every object the replaced chain held, so, like a
+re-baseline, it rebuilds every head the replaced chain rebuilt, on every
+kind of advance and with any head a reader pairs it with. The head keeps its
+value; it is written only to carry the commitments on transports that take
+them with a two-ref advance.
+
+A push that lands during a merge moves the packmap, and a push between its
+two writes on an ordered advance has moved it already, so the packmap
+condition fails and the merge reads the chain again, at most eight times.
+Packs it already decoded are not downloaded again. A head that moved alone
+fails the head condition: on an ordered advance the node may have landed
+first, so the merge reads the packmap, and is done when it holds the node;
+otherwise it tries again. A merge never writes a chain that lacks a pack a
+push published.
+
+A chain of one node that lists at most one pack is left alone. A merge needs
+at most as many upload tickets as it writes packs; a merge that needs more
+than one advance carries is refused before any ref write. On a server with
+write grants, replacing a packmap needs the `f` permission. The replaced
+nodes and packs stay on the remote until a server-side sweep removes them.
+
+A fetcher whose applied-pack record lists the replaced packs does not know
+the merged ones, so its next fetch of the branch downloads them once. The
+merging client records its merged packs as applied for that remote.
+
 ---
 
 ## 8. Pack format
@@ -1499,6 +1549,7 @@ These hold for every conformant transport, regardless of scheme:
 | A download never ends silently short | a sink takes exactly the declared length; SSH reads the server's `last` flag (§1.1, §4.2) |
 | A local disk error is never retried and never falls back | `PackSink::failed()` stays set and `begin` refuses after it with `ProtocolError`, which is not retryable (§1.1, §7) |
 | Pack and blob bytes cross transports opaque and unmodified | transports MUST NOT inspect or rewrite them (§8) |
+| A pack merge never drops an object a chain held | the merged packs hold every object of the packs they replace, and the node write is conditioned on the chain the merge read (§7.4) |
 
 Per-transport CAS strength differs; the normative summary is the table
 in §7.1.
