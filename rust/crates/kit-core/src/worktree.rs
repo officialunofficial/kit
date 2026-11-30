@@ -2138,7 +2138,7 @@ fn chunk_slices(data: &[u8], chunker: Chunker) -> impl Iterator<Item = &[u8]> {
 ///
 /// This is the single source of the manifest recipe: [`hash_file_object`]
 /// (read-only change detection) and a wasm32 encoder both build through
-/// it, and [`store_file_object`] in a FastCDC v1 store writes the chunk Blobs
+/// it, and [`store_file_object`] in a v1 store writes the chunk Blobs
 /// under these same ids, so every v1 path agrees on the manifest — and thus on
 /// its merkle root. [`chunked_blob_from_bytes_with`] is the recipe for another
 /// chunker.
