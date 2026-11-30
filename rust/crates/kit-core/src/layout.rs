@@ -101,7 +101,7 @@ use crate::ops::conflict_state::{
 use crate::ops::rebase::REBASE_DIR;
 use crate::ops::recovery::RECOVERY_LOG;
 use crate::refs::{HEAD_FILE, HEADS_DIR, REFS_DIR, REMOTES_DIR, SHALLOW_FILE, TAGS_DIR};
-use crate::store::{FORMAT_FILE, KIT_DIR, OBJECTS_DIR};
+use crate::store::{CHUNKER_FILE, FORMAT_FILE, KIT_DIR, OBJECTS_DIR};
 
 /// Config file name under the common dir (written by the CLI).
 pub const CONFIG_FILE_NAME: &str = "config";
@@ -261,6 +261,13 @@ impl RepoLayout {
     #[must_use]
     pub fn format_file(&self) -> PathBuf {
         self.common_dir.join(FORMAT_FILE)
+    }
+
+    /// `chunker` — the chunker the repository's writers cut large files
+    /// with. Shared: every worktree writes into the one object store.
+    #[must_use]
+    pub fn chunker_file(&self) -> PathBuf {
+        self.common_dir.join(CHUNKER_FILE)
     }
 
     /// `refs/` — the ref tree root.

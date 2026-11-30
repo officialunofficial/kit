@@ -19,11 +19,12 @@ use crate::error::BridgeError;
 use crate::gitobj::{GitObject, GitType, Sha1Id, sha1_from_hex};
 use crate::headers;
 use crate::translate;
+use kit_core::chunker::Chunker;
 use kit_core::object::{
     Blob, ChunkedBlob, Commit, EntryMode, Object, ObjectType, Tag, Tree, TreeEntry,
 };
 use kit_core::worktree::CHUNK_THRESHOLD;
-use kit_core::{ChunkIterator, FastCdc, Hash};
+use kit_core::{ChunkIterator, Hash};
 use std::collections::HashMap;
 
 /// A reconstructed kit object: its serialized v1 bytes and BLAKE3
@@ -72,9 +73,11 @@ fn finish(object: Object, extras: Vec<(Hash, Vec<u8>)>) -> Result<Reconstructed,
     })
 }
 
-/// §9 blob rule: ≤ 1 MiB → plain blob; larger → pinned-FastCDC
-/// chunk blobs + manifest (mirrors `worktree::store_file_object`).
-pub fn reconstruct_blob(body: &[u8]) -> Result<Reconstructed, BridgeError> {
+/// §9 blob rule: ≤ 1 MiB → plain blob; larger → chunk blobs cut with
+/// `chunker` + a manifest naming it (mirrors `worktree::store_file_object`).
+/// `chunker` is the one the commit that reaches the blob names
+/// ([`chunker_of_commit`]).
+pub fn reconstruct_blob(body: &[u8], chunker: Chunker) -> Result<Reconstructed, BridgeError> {
     if body.len() as u64 <= CHUNK_THRESHOLD {
         return finish(
             Object::Blob(Blob {
@@ -84,7 +87,7 @@ pub fn reconstruct_blob(body: &[u8]) -> Result<Reconstructed, BridgeError> {
         );
     }
     let mut extras = Vec::new();
-    let chunks: Vec<(Hash, u64)> = ChunkIterator::new(FastCdc::v1(), body)
+    let chunks: Vec<(Hash, u64)> = ChunkIterator::new(chunker.cdc(), body)
         .map(|b| {
             let chunk = Object::Blob(Blob {
                 data: body[b.offset..b.offset + b.length].to_vec(),
@@ -97,7 +100,7 @@ pub fn reconstruct_blob(body: &[u8]) -> Result<Reconstructed, BridgeError> {
         })
         .collect::<Result<_, _>>()?;
     let manifest = Object::ChunkedBlob(
-        ChunkedBlob::new(body.len() as u64, 0, chunks)
+        ChunkedBlob::new(body.len() as u64, chunker.chunk_size(), chunks)
             .map_err(|e| BridgeError::Integrity(format!("reserialize: {e}")))?,
     );
     finish(manifest, extras)
@@ -193,14 +196,27 @@ pub fn reconstruct_commit(body: &[u8]) -> Result<Reconstructed, BridgeError> {
     if commit.parents.len() != parent_ids.len() {
         return Err(not_bridge("parent / kit-parent count mismatch"));
     }
+    let chunker = parsed.chunker()?;
     let probe = kit_core::hash::ZERO; // hash input unused by translate_commit checks
-    let retrans = translate::translate_commit(&probe, &commit, &tree_id, &parent_ids)?;
+    let retrans = translate::translate_commit(&probe, &commit, &tree_id, &parent_ids, chunker)?;
     if retrans.body != body {
         return Err(BridgeError::Integrity(
             "commit re-translation mismatch (not a bridge-emitted commit)".into(),
         ));
     }
     finish(Object::Commit(commit), Vec::new())
+}
+
+/// The chunker that the files of the bridge commit `body` reconstruct
+/// with (§4, §9): the one its `kit-chunker` header names, or `FastCDC` v1
+/// without the header. The header is not checked against the rest of
+/// the commit here; [`reconstruct_commit`] checks the whole commit.
+///
+/// # Errors
+/// [`BridgeError::NotBridgeObject`] for a body without the header
+/// separator, a repeated header, or a chunker name kit does not know.
+pub fn chunker_of_commit(body: &[u8]) -> Result<Chunker, BridgeError> {
+    ParsedBody::parse(body)?.chunker()
 }
 
 /// §9 tag rule: self-contained like commits.
@@ -248,13 +264,15 @@ pub fn reconstruct_tag(body: &[u8]) -> Result<Reconstructed, BridgeError> {
     finish(Object::Tag(tag), Vec::new())
 }
 
-/// Dispatch on git type.
+/// Dispatch on git type. `chunker` applies to a blob only; see
+/// [`reconstruct_blob`].
 pub fn reconstruct(
     obj: &GitObject,
     resolve: &impl Fn(&Sha1Id) -> Option<Hash>,
+    chunker: Chunker,
 ) -> Result<Reconstructed, BridgeError> {
     match obj.gtype {
-        GitType::Blob => reconstruct_blob(&obj.body),
+        GitType::Blob => reconstruct_blob(&obj.body, chunker),
         GitType::Tree => reconstruct_tree(&obj.body, resolve),
         GitType::Commit => reconstruct_commit(&obj.body),
         GitType::Tag => reconstruct_tag(&obj.body),
@@ -374,6 +392,20 @@ impl<'a> ParsedBody<'a> {
     fn required_signature(&self, key: &str) -> Result<[u8; 64], BridgeError> {
         headers::parse_signature(self.required_str(key)?)
             .ok_or_else(|| not_bridge(&format!("{key} is not a 128-hex signature")))
+    }
+
+    /// The `kit-chunker` header's chunker, `FastCDC` v1 when absent. A
+    /// header naming v1 is refused later by the re-translation check,
+    /// since the bridge never emits one.
+    fn chunker(&self) -> Result<Chunker, BridgeError> {
+        match self.all(headers::KIT_CHUNKER.as_bytes()).as_slice() {
+            [] => Ok(Chunker::FastCdcV1),
+            [v] => std::str::from_utf8(v)
+                .ok()
+                .and_then(Chunker::from_name)
+                .ok_or_else(|| not_bridge("kit-chunker names an unknown chunker")),
+            _ => Err(not_bridge("duplicate kit-chunker")),
+        }
     }
 
     fn all_hashes(&self, key: &str) -> Result<Vec<[u8; 32]>, BridgeError> {

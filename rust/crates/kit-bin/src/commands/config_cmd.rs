@@ -9,6 +9,9 @@ use std::borrow::Cow;
 use std::io::Write;
 
 use clap::{Parser, ValueEnum};
+use kit_core::chunker::Chunker;
+use kit_core::layout::RepoLayout;
+use kit_core::store::ObjectStore;
 
 use crate::clap_args;
 use crate::config::{self, Config};
@@ -67,6 +70,31 @@ pub fn run(args: &[String]) -> u8 {
         Ok(layout) => layout,
         Err(code) => return code,
     };
+    if let Some(raw_key) = opts.args.first()
+        && config::normalize_config_key(raw_key) == CHUNKER_KEY
+    {
+        if opts.global {
+            return emit_err(
+                "chunker is a property of the repository; it cannot be set with --global",
+                exit::CONFIG_ERROR,
+            );
+        }
+        return match opts.args.get(1..) {
+            Some([]) => show_chunker(&layout, json_format(&opts)),
+            Some([value]) => set_chunker(&layout, value),
+            _ => super::usage_error("too many arguments for kit config chunker"),
+        };
+    }
+    if opts
+        .unset
+        .as_deref()
+        .is_some_and(|key| config::normalize_config_key(key) == CHUNKER_KEY)
+    {
+        return emit_err(
+            "chunker cannot be unset; set it to fastcdc-v1 or fastcdc-v2",
+            exit::CONFIG_ERROR,
+        );
+    }
     // Read both layers: the merged view drives `show`, but a write must
     // persist ONLY the repo layer — serializing the merged config would
     // copy user-scoped values (e.g. a private `user.email`) into
@@ -75,7 +103,7 @@ pub fn run(args: &[String]) -> u8 {
         Ok(l) => l,
         Err(e) => return emit_err(&format!("config: {e}"), exit::CONFIG_ERROR),
     };
-    let json = matches!(opts.format, ConfigFormat::Json);
+    let json = json_format(&opts);
 
     if let Some(pattern) = opts.get_regexp.as_deref() {
         if !opts.args.is_empty() {
@@ -642,6 +670,50 @@ fn show_one(cfg: &Config, key: &str, json: bool) -> u8 {
         let _ = writeln!(stdout, "{v}");
     }
     exit::OK
+}
+
+/// The key that `kit config` maps onto the repository's `chunker` file,
+/// which has the same name, rather than onto `.kit/config`: the object
+/// store reads the file itself, so every writer, whichever command runs
+/// it, cuts with one chunker.
+const CHUNKER_KEY: &str = kit_core::store::CHUNKER_FILE;
+
+fn json_format(opts: &ConfigOpts) -> bool {
+    matches!(opts.format, ConfigFormat::Json)
+}
+
+fn show_chunker(layout: &RepoLayout, json: bool) -> u8 {
+    let store = match ObjectStore::open(layout) {
+        Ok(store) => store,
+        Err(e) => return emit_err(&format!("chunker: {e}"), exit::CONFIG_ERROR),
+    };
+    let name = store.chunker().name();
+    let mut stdout = std::io::stdout().lock();
+    if json {
+        let _ = writeln!(stdout, "{{\"{CHUNKER_KEY}\":\"{name}\"}}");
+    } else {
+        let _ = writeln!(stdout, "{name}");
+    }
+    exit::OK
+}
+
+fn set_chunker(layout: &RepoLayout, value: &str) -> u8 {
+    let Some(chunker) = Chunker::from_name(value) else {
+        return emit_err(
+            &format!(
+                "invalid value `{value}` for `chunker` (expected one of: fastcdc-v1, fastcdc-v2)"
+            ),
+            exit::CONFIG_ERROR,
+        );
+    };
+    let mut store = match ObjectStore::open(layout) {
+        Ok(store) => store,
+        Err(e) => return emit_err(&format!("chunker: {e}"), exit::CONFIG_ERROR),
+    };
+    match store.set_chunker(layout, chunker) {
+        Ok(()) => exit::OK,
+        Err(e) => emit_err(&format!("write chunker: {e}"), exit::CANTCREAT),
+    }
 }
 
 use super::error as emit_err;

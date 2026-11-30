@@ -1,4 +1,4 @@
-//! `kit init [-q] [<dir>]` — create a fresh repository rooted at `<dir>`, or at
+//! `kit init [-q] [--chunker <chunker>] [<dir>]` — create a fresh repository rooted at `<dir>`, or at
 //! the current dir when `<dir>` is omitted.
 //!
 //! kit creates a missing `<dir>`, nested levels included. It refuses a
@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
+use kit_core::chunker::Chunker;
 use kit_core::refs;
 use kit_core::store::{ObjectStore, StoreError};
 
@@ -24,6 +25,10 @@ struct InitOpts {
     /// Print nothing on success. Errors still print.
     #[arg(short = 'q', long)]
     quiet: bool,
+    /// The chunker that large files are cut with: `fastcdc-v2` (the
+    /// default) or `fastcdc-v1`. Change it later with `kit config chunker`.
+    #[arg(long, value_name = "CHUNKER", default_value = "fastcdc-v2")]
+    chunker: String,
     /// The directory to initialise. kit creates it when it is missing.
     dir: Option<String>,
 }
@@ -33,6 +38,12 @@ pub fn run(args: &[String]) -> u8 {
     let opts = match clap_args::parse::<InitOpts>("kit init", args) {
         Ok(o) => o,
         Err(code) => return code,
+    };
+    let Some(chunker) = Chunker::from_name(&opts.chunker) else {
+        return super::usage_error(&format!(
+            "unknown chunker '{}': expected fastcdc-v1 or fastcdc-v2",
+            opts.chunker
+        ));
     };
     let cwd = match std::env::current_dir() {
         Ok(p) => p,
@@ -49,12 +60,15 @@ pub fn run(args: &[String]) -> u8 {
         Ok(layout) => layout,
         Err(code) => return code,
     };
-    match ObjectStore::init(&layout) {
-        Ok(_) => {}
+    let mut store = match ObjectStore::init(&layout) {
+        Ok(store) => store,
         Err(StoreError::AlreadyInitialized) => {
             return emit_err("already a kit repository", exit::GENERAL_ERROR);
         }
         Err(e) => return emit_err(&format!("init failed: {e}"), exit::CANTCREAT),
+    };
+    if let Err(e) = store.set_chunker(&layout, chunker) {
+        return emit_err(&format!("init failed: {e}"), exit::CANTCREAT);
     }
     // Initialize refs + HEAD — HEAD points at refs/heads/main.
     if let Err(e) = refs::init(&layout) {

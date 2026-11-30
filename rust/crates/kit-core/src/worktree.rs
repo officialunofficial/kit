@@ -20,7 +20,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use crate::chunker::{ChunkReader, Chunker, FastCdc};
+use crate::chunker::{ChunkReader, Chunker};
 use crate::hash::Hash;
 use crate::ignore::{self, IgnoreList};
 use crate::index::{self, Index};
@@ -766,7 +766,7 @@ fn hash_one_pending_file<S: ObjectSink + ?Sized>(
 ) -> WorktreeResult<(Hash, EntryMode, Option<StatObservation>)> {
     let (mut h, opened_meta) = if parallel_files {
         hash_file_with_metadata_using(sink, &m.abs_path, |sink, reader, path| {
-            let chunker = ChunkReader::with_threads(FastCdc::v1(), reader, 1);
+            let chunker = ChunkReader::with_threads(sink.chunker().cdc(), reader, 1);
             store_large_file_chunks(sink, chunker, path, CHECKPOINT_CHUNKS)
         })?
     } else {
@@ -1700,7 +1700,12 @@ fn store_large_file_streaming_windowed<S: ObjectSink + ?Sized, R: Read>(
     path: &Path,
     window: usize,
 ) -> WorktreeResult<Hash> {
-    store_large_file_chunks(sink, ChunkReader::new(FastCdc::v1(), reader), path, window)
+    store_large_file_chunks(
+        sink,
+        ChunkReader::new(sink.chunker().cdc(), reader),
+        path,
+        window,
+    )
 }
 
 fn store_large_file_chunks<S: ObjectSink + ?Sized, R: Read>(
@@ -1765,10 +1770,10 @@ fn store_chunk_manifest<S: ObjectSink + ?Sized>(
     total_size: u64,
     chunks: ChunkList,
 ) -> WorktreeResult<Hash> {
-    // 0 = content-defined (FastCDC) per SPEC-OBJECTS §7
+    // The chunk_size field names the sink's chunker (SPEC-OBJECTS §7).
     let manifest = Object::ChunkedBlob(ChunkedBlob::from_parts(
         total_size,
-        0,
+        sink.chunker().chunk_size(),
         chunks.ids,
         chunks.ends,
     )?);
@@ -1881,7 +1886,7 @@ fn store_large_file_streaming_batched<S: ObjectSink + ?Sized, R: Read>(
     hash_chunks: &mut impl FnMut(&S, &[Vec<u8>]) -> WorktreeResult<Vec<Hash>>,
     window: usize,
 ) -> WorktreeResult<Hash> {
-    let mut chunker = ChunkReader::new(FastCdc::v1(), reader);
+    let mut chunker = ChunkReader::new(sink.chunker().cdc(), reader);
     let mut chunks = ChunkList::default();
     let mut total_size: u64 = 0;
     let mut batch: Vec<Vec<u8>> = Vec::with_capacity(STREAM_HASH_BATCH);
@@ -1956,8 +1961,8 @@ fn store_large_file_streaming_pipelined<S: ObjectSink + ?Sized, R: Read + Send>(
     // from the arena of a thread that ends with the file.
     let buffers = sink.chunk_buffers();
     let chunker = match buffers {
-        Some(buffers) => ChunkReader::with_buffers(FastCdc::v1(), reader, buffers),
-        None => ChunkReader::new(FastCdc::v1(), reader),
+        Some(buffers) => ChunkReader::with_buffers(sink.chunker().cdc(), reader, buffers),
+        None => ChunkReader::new(sink.chunker().cdc(), reader),
     };
 
     let (chunks, total_size) = std::thread::scope(|scope| -> WorktreeResult<(ChunkList, u64)> {
@@ -2061,20 +2066,20 @@ fn store_large_file_streaming_pipelined<S: ObjectSink + ?Sized, R: Read + Send>(
 ///
 /// - At or below [`CHUNK_THRESHOLD`]: a single
 ///   [`Blob`](crate::object::Blob).
-/// - Above the threshold: `FastCdc::v1` chunks, each stored as a `Blob`,
-///   addressed by a [`ChunkedBlob`] manifest.
+/// - Above the threshold: chunks cut with the sink's
+///   [`ObjectSink::chunker`], each stored as a `Blob`, addressed by a
+///   [`ChunkedBlob`] manifest that names the chunker.
 ///
 /// # Errors
 /// See [`WorktreeError`].
 pub fn store_file_object<S: ObjectSink + ?Sized>(sink: &S, data: &[u8]) -> WorktreeResult<Hash> {
-    store_file_object_with(sink, data, Chunker::FastCdcV1)
+    store_file_object_with(sink, data, sink.chunker())
 }
 
 /// [`store_file_object`] with an explicit `chunker` for files above
 /// [`CHUNK_THRESHOLD`]. The manifest names the chunker in its
-/// `chunk_size` field. With [`Chunker::FastCdcV1`] this is exactly
-/// [`store_file_object`]; another chunker gives the same bytes a
-/// different object id.
+/// `chunk_size` field. Two chunkers give the same bytes different object
+/// ids.
 ///
 /// # Errors
 /// See [`WorktreeError`].
@@ -2172,8 +2177,8 @@ pub fn chunked_blob_from_bytes_with(data: &[u8], chunker: Chunker) -> WorktreeRe
     )?)
 }
 
-/// Content-address `data` exactly as [`store_file_object`] would,
-/// **without storing anything**. Backs change detection (`status`, `rm`,
+/// Content-address `data` exactly as [`store_file_object`] would into a
+/// `FastCDC` v1 sink, **without storing anything**. Backs change detection (`status`, `rm`,
 /// restore safety checks) where only the answer "would this file hash to X?"
 /// is needed — writing objects there would turn a read-only query into store
 /// mutation. Equivalence with `store_file_object` is pinned by test.
@@ -3850,6 +3855,55 @@ mod tests {
         };
         assert_eq!(old.chunk_size(), 0);
         assert_ne!(old.chunks(), manifest.chunks());
+    }
+
+    /// A store set to `FastCDC` v2 makes every writer cut with v2: in-memory
+    /// files, each streaming strategy, a batch, a hash-only sink, and the
+    /// store reopened from disk.
+    #[test]
+    fn a_v2_repository_cuts_with_v2_on_every_write_path() {
+        let mut data = vec![0u8; 3 * 1024 * 1024];
+        let mut state = 0x5EED_0002u64;
+        for byte in &mut data {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            *byte = state.to_le_bytes()[7];
+        }
+        let work = TempDir::new().unwrap();
+        let path = work.path().join("big.bin");
+        fs::write(&path, &data).unwrap();
+        let dir = TempDir::new().unwrap();
+        let layout = crate::layout::RepoLayout::single(dir.path());
+        let mut store = ObjectStore::init(&layout).unwrap();
+        assert_eq!(ObjectSink::chunker(&store), Chunker::FastCdcV1);
+        let v1 = store_file_object(&store, &data).unwrap();
+        store.set_chunker(&layout, Chunker::FastCdcV2).unwrap();
+
+        let v2 = crate::merkle::compute_chunked_id(
+            &chunked_blob_from_bytes_with(&data, Chunker::FastCdcV2).unwrap(),
+        );
+        assert_ne!(v1, v2);
+        assert_eq!(store_file_object(&store, &data).unwrap(), v2);
+        assert_eq!(hash_file(&store, &path).unwrap(), v2);
+        let (fanout, _) = hash_file_with_metadata_with(&store, &path, |sink, batch| {
+            batch
+                .iter()
+                .map(|chunk| store_chunk_blob(sink, chunk))
+                .collect()
+        })
+        .unwrap();
+        assert_eq!(fanout, v2);
+        let hash_only = crate::store::HashOnlySink::with_chunker(Chunker::FastCdcV2);
+        assert_eq!(hash_file(&hash_only, &path).unwrap(), v2);
+
+        let reopened = ObjectStore::open(&layout).unwrap();
+        assert_eq!(reopened.chunker(), Chunker::FastCdcV2);
+        let batch = reopened.batch();
+        assert_eq!(hash_file(&batch, &path).unwrap(), v2);
+        batch.commit().unwrap();
+        assert_eq!(read_blob(&reopened, &v2).unwrap(), data);
+        assert_eq!(read_blob(&reopened, &v1).unwrap(), data);
     }
 
     /// Committing a staged index must cost exactly one full flush no

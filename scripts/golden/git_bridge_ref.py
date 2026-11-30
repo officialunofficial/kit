@@ -17,7 +17,10 @@
 #     SPEC-GIT-BRIDGE sections 3 to 7 and compares them;
 #   * verifies the carried Ed25519 signature of each commit and tag;
 #   * regenerates the 1.2 MB chunked blob from its pinned content, chunks it
-#     with FastCDC and compares the manifest bytes and both ids.
+#     with FastCDC and compares the manifest bytes and both ids;
+#   * for the FastCDC v2 commit, chunks the same content with FastCDC v2,
+#     builds its one-entry tree, and requires the commit's kit-tree to name
+#     that tree and its git bytes to end the headers with kit-chunker.
 #
 # Import vectors. For each vector the check:
 #   * recomputes the git id from the git bytes and the kit id from the kit bytes;
@@ -156,7 +159,7 @@ def git_tree_ids(framed):
     return out
 
 
-def export_commit(data, shas):
+def export_commit(data, shas, chunker=None):
     f = read_commit(data)
     name_line = person_line(*f["author"], f["timestamp"])
     out = b"tree " + shas[f["tree"]].encode() + b"\n"
@@ -174,6 +177,9 @@ def export_commit(data, shas):
         out += b"kit-message-hash " + f["message_hash"].hex().encode() + b"\n"
     if f["content_digest"] != bytes(32):
         out += b"kit-content-digest " + f["content_digest"].hex().encode() + b"\n"
+    # SPEC-GIT-BRIDGE section 4: a chunker other than FastCDC v1 is named last.
+    if chunker is not None:
+        out += b"kit-chunker " + chunker + b"\n"
     return out + b"\n" + f["message"]
 
 
@@ -221,17 +227,28 @@ def manifest_ids(root, directory):
     return ids
 
 
-def chunked_manifest():
-    """The pinned content, chunked with FastCDC (SPEC-FASTCDC), and its manifest."""
+def chunked_manifest(masks=None, chunk_size=0):
+    """The pinned content, chunked with FastCDC (SPEC-FASTCDC; v1 unless
+    masks are given), and its manifest."""
     gear = o.gear_table()
     chunks, ends, pos = [], [], 0
-    for end in o.boundaries(BIG, gear):
+    for end in o.boundaries(BIG, gear, masks):
         data = BIG[pos:end]
         chunks.append(blake3(b"\x01KOB1\x01" + struct.pack("<I", len(data)) + data))
         ends.append(end)
         pos = end
-    body = o.build_manifest(len(BIG), 0, list(zip(chunks, ends)))
-    return body, o.chunked_id(len(BIG), 0, chunks, ends)
+    body = o.build_manifest(len(BIG), chunk_size, list(zip(chunks, ends)))
+    return body, o.chunked_id(len(BIG), chunk_size, chunks, ends)
+
+
+def chunker_v2_tree():
+    """The kit id and git id of the tree of the FastCDC v2 commit vector: one
+    entry, big.bin, the pinned content cut with FastCDC v2 (SPEC-FASTCDC
+    section 11). Its git blob is the content itself."""
+    _, manifest = chunked_manifest(o.v2_masks(), o.FASTCDC_V2_CHUNK_SIZE)
+    kit_id = o.tree_id([(b"big.bin", 1, manifest)])
+    blob = hashlib.sha1(frame(b"blob", BIG)).digest()
+    return kit_id, sha1_hex(frame(b"tree", b"100644 big.bin\x00" + blob))
 
 
 def check_export(root):
@@ -258,10 +275,16 @@ def check_export(root):
         want = {
             o.BLOB: lambda: frame(b"blob", kit[name][10:]),
             o.TREE: lambda: frame(b"tree", export_tree(kit[name], shas_text)),
-            o.COMMIT: lambda: frame(b"commit", export_commit(kit[name], shas_text)),
+            o.COMMIT: lambda: frame(b"commit", export_commit(kit[name], shas_text, chunker)),
             o.TAG: lambda: frame(b"tag", export_tag(kit[name], shas_text)),
         }[kind]
         shas_text = {k: v for k, v in shas.items()}
+        chunker = None
+        if name == "commit_chunker_v2":
+            tree_kit, tree_git = chunker_v2_tree()
+            expect(read_commit(kit[name])["tree"] == tree_kit, "export commit_chunker_v2: kit tree id")
+            shas_text[tree_kit] = tree_git
+            chunker = b"fastcdc-v2"
         if kind == o.TREE:
             # A child that no vector holds keeps the sha1 that the git bytes name.
             named = git_tree_ids(git[name])

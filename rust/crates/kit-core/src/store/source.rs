@@ -330,6 +330,10 @@ impl ObjectSink for EphemeralSink<'_> {
     }
 
     /// Keep the worktree location of a blob. `parts` is the prologue and payload.
+    fn chunker(&self) -> crate::chunker::Chunker {
+        self.store.chunker()
+    }
+
     fn put_chunk_parts(&self, parts: &[&[u8]], origin: ChunkOrigin<'_>) -> StoreResult<Hash> {
         let &[prologue, chunk] = parts else {
             return self.put_parts(parts);
@@ -455,6 +459,7 @@ impl ObjectSource for EphemeralSink<'_> {
 pub struct HashOnlySink {
     objects: AtomicU64,
     bytes: AtomicU64,
+    chunker: crate::chunker::Chunker,
 }
 
 impl HashOnlySink {
@@ -462,6 +467,16 @@ impl HashOnlySink {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Create a sink that has hashed nothing and cuts large files with
+    /// `chunker`, so its ids match those of a store that uses `chunker`.
+    #[must_use]
+    pub fn with_chunker(chunker: crate::chunker::Chunker) -> Self {
+        Self {
+            chunker,
+            ..Self::default()
+        }
     }
 
     /// The number of objects hashed so far.
@@ -504,6 +519,10 @@ impl ObjectSink for HashOnlySink {
 
     fn has(&self, _h: &Hash) -> bool {
         false
+    }
+
+    fn chunker(&self) -> crate::chunker::Chunker {
+        self.chunker
     }
 }
 

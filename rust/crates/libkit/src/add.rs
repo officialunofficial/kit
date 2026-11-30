@@ -336,7 +336,7 @@ fn stage_with_limit(
     let batch = store.batch();
     // A dry run only hashes, so the store gets no object and the run keeps
     // none in memory.
-    let hash_only = HashOnlySink::new();
+    let hash_only = HashOnlySink::with_chunker(store.chunker());
     let sink: &(dyn ObjectSink + Sync) = if request.dry_run { &hash_only } else { &batch };
 
     let pending = prepare(cwd, request, &mut idx, limit)?;
@@ -865,6 +865,9 @@ impl ObjectSink for HashProgressSink<'_> {
     }
     fn chunk_buffers(&self) -> Option<&kit_core::chunker::ChunkBuffers> {
         self.inner.chunk_buffers()
+    }
+    fn chunker(&self) -> kit_core::chunker::Chunker {
+        self.inner.chunker()
     }
     fn has(&self, hash: &Hash) -> bool {
         self.inner.has(hash)

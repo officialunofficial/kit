@@ -1599,6 +1599,10 @@ impl ObjectSink for WriteBatch<'_> {
         WriteBatch::put_hashed_chunk(self, chunk)
     }
 
+    fn chunker(&self) -> crate::chunker::Chunker {
+        self.store.chunker()
+    }
+
     fn orders_chunks(&self) -> bool {
         self.pack_guard().is_some()
     }

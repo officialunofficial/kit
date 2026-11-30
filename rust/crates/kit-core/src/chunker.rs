@@ -21,8 +21,8 @@
 //!
 //! `FastCDC` v2 (SPEC-FASTCDC §11) keeps the gear table and the sizes and
 //! swaps in [`MASK_S_V2`] and [`MASK_L_V2`]. A manifest names it with
-//! [`CHUNK_SIZE_FASTCDC_V2`]. No writer uses it by default; see
-//! [`Chunker`].
+//! [`CHUNK_SIZE_FASTCDC_V2`]. A repository names the chunker its writers
+//! use in its `chunker` file; see [`Chunker`].
 
 use crate::object::KitError;
 
@@ -61,13 +61,15 @@ pub const CHUNK_SIZE_FASTCDC_V2: u32 = 0x8000_0002;
 
 /// A content-defined chunker that a `ChunkedBlob` manifest can name in its
 /// `chunk_size` field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Chunker {
-    /// `FastCDC` v1, `chunk_size = 0`. Every writer uses it by default.
+    /// `FastCDC` v1, `chunk_size = 0`. A repository without a `chunker`
+    /// file writes with it.
+    #[default]
     FastCdcV1,
-    /// `FastCDC` v2, `chunk_size = CHUNK_SIZE_FASTCDC_V2`. A writer uses it
-    /// only when its caller asks for it.
+    /// `FastCDC` v2, `chunk_size = CHUNK_SIZE_FASTCDC_V2`. `kit init` makes
+    /// new repositories write with it.
     FastCdcV2,
 }
 
@@ -88,6 +90,32 @@ impl Chunker {
             Self::FastCdcV1 => 0,
             Self::FastCdcV2 => CHUNK_SIZE_FASTCDC_V2,
         }
+    }
+
+    /// The name of the chunker in a repository's `chunker` file, in the
+    /// `kit-chunker` header of a git bridge commit and on the command line.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::FastCdcV1 => "fastcdc-v1",
+            Self::FastCdcV2 => "fastcdc-v2",
+        }
+    }
+
+    /// The chunker with this [`Chunker::name`]. Matching is exact.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::FastCdcV1, Self::FastCdcV2]
+            .into_iter()
+            .find(|chunker| chunker.name() == name)
+    }
+
+    /// The chunker named by the content of a repository's `chunker` file:
+    /// exactly one [`Chunker::name`] and a newline.
+    #[must_use]
+    pub fn from_line(line: &[u8]) -> Option<Self> {
+        let name = std::str::from_utf8(line.strip_suffix(b"\n")?).ok()?;
+        Self::from_name(name)
     }
 
     /// Look up a supported chunker by its manifest marker. Returns `None`

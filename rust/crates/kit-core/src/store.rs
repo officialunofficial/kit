@@ -170,6 +170,14 @@ pub const FORMAT_VALUE: &str = "bmt-v2";
 /// Longest format marker that kit reads. The real value is a few bytes.
 const FORMAT_MAX_BYTES: u64 = 64;
 
+/// File under `.kit/` naming the chunker that writers cut large files with
+/// (SPEC-FASTCDC §11.3): one [`Chunker::name`](crate::chunker::Chunker::name)
+/// and a newline. Without the file a repository writes `FastCDC` v1.
+pub const CHUNKER_FILE: &str = "chunker";
+
+/// Longest `chunker` file that kit reads.
+const CHUNKER_MAX_BYTES: u64 = 64;
+
 /// The largest packed frame the mark's probe reads whole in one call, to hash
 /// it. A larger one streams, so the probe never holds more than this.
 const GC_SMALL_FRAME: usize = 16 * 1024;
@@ -210,6 +218,10 @@ pub enum StoreError {
         FORMAT_VALUE
     )]
     IncompatibleRepoFormat { found: Option<String> },
+    #[error(
+        "repository chunker is {found:?}, expected \"fastcdc-v1\" or \"fastcdc-v2\". Update kit to write to this repository. See docs/specs/SPEC-FASTCDC.md."
+    )]
+    UnknownChunker { found: String },
     #[error("object {0} not found")]
     ObjectNotFound(String),
     #[error("object exceeds {} byte cap", MAX_RAW_OBJECT_SIZE)]
@@ -454,6 +466,9 @@ pub struct ObjectStore {
     /// `durability.objects = per-object` onto it for deployments that
     /// want the strict historical schedule.
     default_policy: SyncPolicy,
+    /// The chunker that writers cut large files with, from the repository's
+    /// `chunker` file.
+    chunker: crate::chunker::Chunker,
     /// The read session open on this store, shared by its clones. See
     /// [`ReadSession`].
     session: Arc<session::SessionSlot>,
@@ -477,6 +492,28 @@ pub struct ObjectStore {
     gc_stream_only: Arc<std::sync::atomic::AtomicBool>,
 }
 
+/// The chunker named by the `chunker` file at `path`: `FastCDC` v1 when
+/// there is no file. Anything but exactly one known name and a newline is
+/// refused, so a writer never cuts with a chunker it does not know.
+fn read_chunker(path: &Path) -> StoreResult<crate::chunker::Chunker> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok(crate::chunker::Chunker::FastCdcV1);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let unknown = |found: &[u8]| StoreError::UnknownChunker {
+        found: String::from_utf8_lossy(found).into_owned(),
+    };
+    let bytes = match crate::bounded_read::read_capped_from(&file, CHUNKER_MAX_BYTES) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(unknown(b"unreadable")),
+        Err(e) => return Err(e.into()),
+    };
+    crate::chunker::Chunker::from_line(&bytes).ok_or_else(|| unknown(&bytes))
+}
+
 impl ObjectStore {
     /// Open the existing repository described by `layout`. Returns
     /// [`StoreError::NotAKitRepository`] if the layout's `objects/`
@@ -488,12 +525,14 @@ impl ObjectStore {
             return Err(StoreError::NotAKitRepository);
         }
         let packed = format::check(&layout.format_file())?;
+        let chunker = read_chunker(&layout.chunker_file())?;
         Ok(Self {
             objects_root,
             packs: Arc::new(local_pack::LocalPacks::new(packed)),
             pack_writes: Arc::default(),
             syncer: Arc::new(RealSyncer),
             default_policy: SyncPolicy::Batch,
+            chunker,
             session: Arc::default(),
             #[cfg(test)]
             read_calls: Arc::new(AtomicU64::new(0)),
@@ -533,6 +572,7 @@ impl ObjectStore {
             pack_writes: Arc::default(),
             syncer: Arc::new(RealSyncer),
             default_policy: SyncPolicy::Batch,
+            chunker: crate::chunker::Chunker::FastCdcV1,
             session: Arc::default(),
             #[cfg(test)]
             read_calls: Arc::new(AtomicU64::new(0)),
@@ -559,6 +599,92 @@ impl ObjectStore {
     /// per-object schedule can opt into it (SPEC-OBJECTS §10.1).
     pub fn set_sync_policy(&mut self, policy: SyncPolicy) {
         self.default_policy = policy;
+    }
+
+    /// The chunker that writers cut large files with.
+    #[must_use]
+    pub const fn chunker(&self) -> crate::chunker::Chunker {
+        self.chunker
+    }
+
+    /// Make writers cut large files with `chunker` from now on, and record
+    /// it in the repository's `chunker` file. Objects already stored keep
+    /// their ids. Writing the file replaces it atomically.
+    ///
+    /// # Errors
+    /// I/O errors from writing the file.
+    pub fn set_chunker(
+        &mut self,
+        layout: &RepoLayout,
+        chunker: crate::chunker::Chunker,
+    ) -> StoreResult<()> {
+        let line = format!("{}\n", chunker.name());
+        crate::durable::write_pointer(
+            &layout.chunker_file(),
+            line.as_bytes(),
+            crate::durable::Parents::Existing,
+        )?;
+        self.chunker = chunker;
+        Ok(())
+    }
+
+    /// The chunker of the first chunked file found in the tree of the commit
+    /// or remix `head`, walking entries in tree order; `None` when the tree
+    /// holds no chunked file or `head` is not here. A clone writes with the
+    /// chunker the repository it cloned already uses, so the history of a
+    /// file keeps one chunker. Only a chunked file's manifest is read; other
+    /// files cost one prologue read each.
+    ///
+    /// # Errors
+    /// Read and decode errors other than a missing object, and
+    /// [`StoreError::TreeTooDeep`] past [`MAX_TREE_DEPTH`].
+    pub fn chunker_of_head(&self, head: &Hash) -> StoreResult<Option<crate::chunker::Chunker>> {
+        let tree = match self.read_object(head) {
+            Ok(Object::Commit(commit)) => commit.tree_hash,
+            Ok(Object::Remix(remix)) => remix.tree_hash,
+            Ok(_) | Err(StoreError::ObjectNotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let mut pending = vec![(tree, 0usize)];
+        while let Some((tree, depth)) = pending.pop() {
+            if depth > MAX_TREE_DEPTH {
+                return Err(StoreError::TreeTooDeep);
+            }
+            let entries = match self.read_object(&tree) {
+                Ok(Object::Tree(tree)) => tree.entries,
+                Ok(_) | Err(StoreError::ObjectNotFound(_)) => continue,
+                Err(e) => return Err(e),
+            };
+            // Pushed in reverse, so the walk visits entries in tree order.
+            for entry in entries.into_iter().rev() {
+                match entry.mode {
+                    crate::object::EntryMode::Tree => pending.push((entry.object_hash, depth + 1)),
+                    crate::object::EntryMode::Blob | crate::object::EntryMode::Executable => {
+                        if let Some(chunker) = self.chunker_of_file(&entry.object_hash)? {
+                            return Ok(Some(chunker));
+                        }
+                    }
+                    crate::object::EntryMode::Symlink => {}
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The chunker that the manifest `file` names, or `None` when `file` is
+    /// a plain blob, a fixed-size manifest or not here.
+    fn chunker_of_file(&self, file: &Hash) -> StoreResult<Option<crate::chunker::Chunker>> {
+        match self.object_type(file) {
+            Ok(crate::object::ObjectType::ChunkedBlob) => {}
+            Ok(_) | Err(StoreError::ObjectNotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        match self.read_object(file)? {
+            Object::ChunkedBlob(manifest) => Ok(crate::chunker::Chunker::from_chunk_size(
+                manifest.chunk_size(),
+            )),
+            _ => Ok(None),
+        }
     }
 
     /// Replace the flush/rename primitives. Test-only seam — see the
@@ -1747,6 +1873,12 @@ pub trait ObjectSink {
     fn chunk_buffers(&self) -> Option<&crate::chunker::ChunkBuffers> {
         None
     }
+    /// The chunker that files above the chunking threshold are cut with.
+    /// The default is `FastCDC` v1. A sink over a repository's store cuts
+    /// with the repository's chunker.
+    fn chunker(&self) -> crate::chunker::Chunker {
+        crate::chunker::Chunker::FastCdcV1
+    }
     /// Make the loose objects stored so far durable and visible, so a writer
     /// of many objects keeps its staged set bounded. An object in an open
     /// local pack becomes visible when the pack seals or at commit, so a
@@ -1776,6 +1908,10 @@ impl ObjectSink for ObjectStore {
 
     fn has(&self, h: &Hash) -> bool {
         self.contains(h)
+    }
+
+    fn chunker(&self) -> crate::chunker::Chunker {
+        self.chunker
     }
 }
 
@@ -1877,6 +2013,109 @@ mod tests {
         let dir = TempDir::new().expect("tempdir");
         let store = ObjectStore::init(&RepoLayout::single(dir.path())).expect("init");
         (dir, store)
+    }
+
+    #[test]
+    fn chunker_of_head_names_the_chunker_of_the_first_chunked_file() {
+        use crate::chunker::Chunker;
+        use crate::object::{Commit, Identity};
+        let commit = |store: &ObjectStore, tree: Hash| {
+            let c = Commit {
+                tree_hash: tree,
+                parents: vec![],
+                author: Identity::ed25519([0; 32]),
+                signer: [0; 32],
+                message: b"m".to_vec(),
+                timestamp: 1,
+                message_hash: [0; 32],
+                content_digest: [0; 32],
+                signature: [0; 64],
+            };
+            store
+                .write(&serialize::serialize(&Object::Commit(c)).unwrap())
+                .unwrap()
+        };
+        let big: Vec<u8> = (0..3u32 << 20)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13).to_le_bytes()[0])
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let layout = RepoLayout::single(dir.path());
+        let mut store = ObjectStore::init(&layout).unwrap();
+        let work = tempfile::tempdir().unwrap();
+        fs::write(work.path().join("small.txt"), b"small").unwrap();
+        let small_only = commit(
+            &store,
+            crate::worktree::build_tree(&store, work.path()).unwrap(),
+        );
+        assert_eq!(store.chunker_of_head(&small_only).unwrap(), None);
+
+        fs::create_dir(work.path().join("deep")).unwrap();
+        fs::write(work.path().join("deep/big.bin"), &big).unwrap();
+        let v1 = commit(
+            &store,
+            crate::worktree::build_tree(&store, work.path()).unwrap(),
+        );
+        assert_eq!(
+            store.chunker_of_head(&v1).unwrap(),
+            Some(Chunker::FastCdcV1)
+        );
+
+        store.set_chunker(&layout, Chunker::FastCdcV2).unwrap();
+        fs::write(work.path().join("deep/big.bin"), &big[1..]).unwrap();
+        let v2 = commit(
+            &store,
+            crate::worktree::build_tree(&store, work.path()).unwrap(),
+        );
+        assert_eq!(
+            store.chunker_of_head(&v2).unwrap(),
+            Some(Chunker::FastCdcV2)
+        );
+        assert_eq!(store.chunker_of_head(&[7; 32]).unwrap(), None);
+    }
+
+    #[test]
+    fn the_chunker_file_selects_the_writers_chunker_and_refuses_unknown_names() {
+        use crate::chunker::Chunker;
+        let dir = tempfile::tempdir().unwrap();
+        let layout = RepoLayout::single(dir.path());
+        let mut store = ObjectStore::init(&layout).unwrap();
+        assert_eq!(store.chunker(), Chunker::FastCdcV1);
+        assert!(!layout.chunker_file().exists());
+        assert_eq!(
+            ObjectStore::open(&layout).unwrap().chunker(),
+            Chunker::FastCdcV1
+        );
+
+        store.set_chunker(&layout, Chunker::FastCdcV2).unwrap();
+        assert_eq!(store.chunker(), Chunker::FastCdcV2);
+        assert_eq!(fs::read(layout.chunker_file()).unwrap(), b"fastcdc-v2\n");
+        assert_eq!(
+            ObjectStore::open(&layout).unwrap().chunker(),
+            Chunker::FastCdcV2
+        );
+        store.set_chunker(&layout, Chunker::FastCdcV1).unwrap();
+        assert_eq!(
+            ObjectStore::open(&layout).unwrap().chunker(),
+            Chunker::FastCdcV1
+        );
+
+        for bytes in [
+            b"fastcdc-v3\n".as_slice(),
+            b"fastcdc-v2",
+            b"fastcdc-v2\n\n",
+            b" fastcdc-v2\n",
+            b"FASTCDC-V2\n",
+            b"",
+            &[b'x'; 65],
+        ] {
+            fs::write(layout.chunker_file(), bytes).unwrap();
+            let error = ObjectStore::open(&layout).unwrap_err();
+            assert!(
+                matches!(error, StoreError::UnknownChunker { .. }),
+                "{bytes:?}: {error}"
+            );
+            assert!(error.to_string().contains("Update kit"));
+        }
     }
 
     #[test]

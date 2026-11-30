@@ -16,6 +16,7 @@
 //! spec-versioned* mapping change.
 #![allow(clippy::unwrap_used)] // unwrap is the assertion in test helpers
 
+use kit_core::chunker::Chunker;
 use kit_core::object::{
     Blob, ChunkedBlob, Commit, EntryMode, Identity, Object, Tag, Tree, TreeEntry,
 };
@@ -63,7 +64,7 @@ impl ObjectSource for MemSource {
 }
 
 /// §13 fixture set, in dependency order. Returns (name, hash) pairs
-/// for the nine pinned vectors plus the source they live in.
+/// for the ten pinned vectors plus the source they live in.
 // One vector per spec item; splitting the builder would scatter the
 // §13 list across functions.
 #[allow(clippy::too_many_lines)]
@@ -202,6 +203,41 @@ fn build_vectors() -> (MemSource, Vec<(&'static str, Hash)>) {
     ));
     vectors.push(("chunked_blob", manifest));
 
+    // 10. commit over the same content cut with FastCDC v2: the git blob
+    // is vector 9's, and the commit carries `kit-chunker fastcdc-v2`.
+    let mut end = 0u64;
+    let chunks: Vec<(Hash, u64)> = ChunkIterator::new(FastCdc::v2(), &big)
+        .map(|b| {
+            end += b.length as u64;
+            let id = src.put(Object::Blob(Blob {
+                data: big[b.offset..b.offset + b.length].to_vec(),
+            }));
+            (id, end)
+        })
+        .collect();
+    let manifest_v2 = src.put(Object::ChunkedBlob(
+        ChunkedBlob::new(big.len() as u64, Chunker::FastCdcV2.chunk_size(), chunks).unwrap(),
+    ));
+    let tree_v2 = src.put(Object::Tree(Tree {
+        entries: vec![TreeEntry {
+            name: b"big.bin".to_vec(),
+            mode: EntryMode::Blob,
+            object_hash: manifest_v2,
+        }],
+    }));
+    let mut commit_v2 = Commit::new_unannotated(
+        tree_v2,
+        vec![],
+        Identity::ed25519(kp.public.0),
+        kp.public.0,
+        b"chunked with FastCDC v2\n".to_vec(),
+        TS,
+        [0; 64],
+    );
+    commit_v2.signature = sign_commit(&commit_v2, &kp).unwrap().0;
+    let commit_v2 = src.put(Object::Commit(commit_v2));
+    vectors.push(("commit_chunker_v2", commit_v2));
+
     (src, vectors)
 }
 
@@ -279,7 +315,7 @@ fn golden_vectors_match() {
         };
         pinned.insert(n, (b3, s1));
     }
-    assert_eq!(vectors.len(), 9, "SPEC-GIT-BRIDGE §13 pins nine vectors");
+    assert_eq!(vectors.len(), 10, "SPEC-GIT-BRIDGE §13 pins ten vectors");
     assert_eq!(pinned.len(), vectors.len(), "vector count drifted");
 
     for (name, h) in &vectors {
@@ -305,7 +341,7 @@ fn golden_vectors_match() {
     let inverse: HashMap<[u8; 20], Hash> = known.iter().map(|(k, v)| (*v, *k)).collect();
     for (name, h) in &vectors {
         let git = &emitted[h];
-        let rec = reconstruct::reconstruct(git, &|id| inverse.get(id).copied())
+        let rec = reconstruct::reconstruct(git, &|id| inverse.get(id).copied(), Chunker::FastCdcV1)
             .unwrap_or_else(|e| panic!("{name}: reconstruction failed: {e}"));
         assert_eq!(rec.hash, *h, "{name}: round-trip hash mismatch");
         let original = kit_core::serialize(&src.read_object(h).unwrap()).unwrap();
@@ -317,6 +353,7 @@ fn golden_vectors_match() {
         ("commit_merge_annotated", ShallowVerdict::Verified),
         ("tag_unsigned", ShallowVerdict::Unsigned),
         ("tag_signed", ShallowVerdict::Verified),
+        ("commit_chunker_v2", ShallowVerdict::Verified),
     ] {
         let (_, h) = vectors.iter().find(|(n, _)| *n == name).unwrap();
         assert_eq!(
@@ -325,6 +362,28 @@ fn golden_vectors_match() {
             "{name}: shallow verdict"
         );
     }
+
+    // Vector 10 names FastCDC v2, and its git blob is vector 9's: under
+    // that chunker it reconstructs to the v2 manifest, not the v1 one.
+    let v2 = vectors
+        .iter()
+        .find(|(n, _)| *n == "commit_chunker_v2")
+        .unwrap();
+    let commit_body = &emitted[&v2.1].body;
+    assert!(commit_body.ends_with(b"\nkit-chunker fastcdc-v2\n\nchunked with FastCDC v2\n"));
+    let chunker = reconstruct::chunker_of_commit(commit_body).unwrap();
+    assert_eq!(chunker, Chunker::FastCdcV2);
+    let Object::Commit(commit) = src.read_object(&v2.1).unwrap() else {
+        panic!("vector 10 is a commit");
+    };
+    let Object::Tree(tree) = src.read_object(&commit.tree_hash).unwrap() else {
+        panic!("vector 10 has a tree");
+    };
+    let blob = &emitted[&tree.entries[0].object_hash];
+    let v1 = vectors.iter().find(|(n, _)| *n == "chunked_blob").unwrap();
+    assert_eq!(blob.id(), emitted[&v1.1].id());
+    let rebuilt = reconstruct::reconstruct_blob(&blob.body, chunker).unwrap();
+    assert_eq!(rebuilt.hash, tree.entries[0].object_hash);
 
     // The empty tree pins git's well-known id (§13.2).
     let empty = vectors.iter().find(|(n, _)| *n == "tree_empty").unwrap();
