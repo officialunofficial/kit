@@ -62,10 +62,14 @@ fn add_packs_chunks_reuses_them_and_writes_only_new_chunks_after_an_edit() {
         "the manifest, a tree and a commit"
     );
 
-    // Reference ids come from a scratch store that writes every object loose.
+    // Reference ids come from a scratch store that writes every object loose,
+    // cutting with the repository's chunker.
     let scratch = tempfile::tempdir().unwrap();
     let scratch_layout = RepoLayout::single(scratch.path());
-    let original = ObjectStore::init(&scratch_layout).unwrap();
+    let mut original = ObjectStore::init(&scratch_layout).unwrap();
+    original
+        .set_chunker(&scratch_layout, store.chunker())
+        .unwrap();
     kit_core::worktree::hash_file(&original, &file).unwrap();
     let packed = loose_ids(&original);
     assert!(packed.len() > 2);
