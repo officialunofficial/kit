@@ -64,8 +64,11 @@ fn scripted_sequence_produces_historical_layout() {
     repo.ok(&["stash", "save", "-m", "wip"]);
 
     let entries = kit_entries(&repo.kit_dir());
+    // `chunker` is the one file added since: `kit init` names the chunker
+    // of new repositories, and a repository without it keeps FastCDC v1.
     let mut expected: BTreeSet<String> = [
         "HEAD",
+        "chunker",
         "format",
         "index",
         "keys",
@@ -145,6 +148,7 @@ fn layout_accessors_agree_with_binary_output() {
         ("index_file", layout.index_file()),
         ("format_file", layout.format_file()),
         ("stash_file", layout.stash_file()),
+        ("chunker_file", layout.chunker_file()),
     ] {
         assert!(path.is_file(), "{name} missing at {}", path.display());
     }
