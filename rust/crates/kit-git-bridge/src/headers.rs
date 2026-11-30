@@ -16,6 +16,9 @@ pub const KIT_TREE: &str = "kit-tree";
 pub const KIT_PARENT: &str = "kit-parent";
 pub const KIT_MESSAGE_HASH: &str = "kit-message-hash";
 pub const KIT_CONTENT_DIGEST: &str = "kit-content-digest";
+/// Names the chunker of the chunked files in a commit's tree. Emitted
+/// last, and only for a chunker other than `FastCDC` v1 (§4).
+pub const KIT_CHUNKER: &str = "kit-chunker";
 pub const KIT_TARGET: &str = "kit-target";
 pub const KIT_TARGET_TYPE: &str = "kit-target-type";
 

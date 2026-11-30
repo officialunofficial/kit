@@ -42,11 +42,15 @@ the `.kit/` marker and has no split work-tree / exec-path model.
 
 Working-tree commands:
 
-- `kit init [-q] [<dir>]` &mdash; create a new repository in `.kit/`, in the
-  current directory or in `<dir>`. kit creates a missing `<dir>`, nested
-  levels included. It refuses a `<dir>` that is a symlink or a file (exit
-  `73`) and a directory that holds a repository already (exit `1`).
-  `-q`/`--quiet` drops the success line and never an error.
+- `kit init [-q] [--chunker <chunker>] [<dir>]` &mdash; create a new
+  repository in `.kit/`, in the current directory or in `<dir>`. kit
+  creates a missing `<dir>`, nested levels included. It refuses a `<dir>`
+  that is a symlink or a file (exit `73`) and a directory that holds a
+  repository already (exit `1`). `-q`/`--quiet` drops the success line and
+  never an error. `--chunker` picks how large files are cut into chunks:
+  `fastcdc-v2` (the default) or `fastcdc-v1`, which kit 0.12 and older
+  write. Any other value is a usage error (exit `64`). See `kit config
+  chunker`.
 - `kit add [-A|-u] [-f] [-n] [-p] <path>...` / `kit add .` &mdash; stage files for the
   next commit. Multiple pathspecs may be given. `.` stages every non-ignored
   file under the current directory. `-A`/`--all` stages every change in
@@ -1570,6 +1574,9 @@ attestation support warn once per command and skip the log.
   remote cannot serve a shallow fetch". A shallow clone takes no tags and
   checks the signature of each commit it holds. `N` is from 1 to 2147483647,
   and `--depth` does not combine with `--sparse`.
+  The clone keeps cutting large files like its source: it records the
+  chunker of the first chunked file at the cloned HEAD (see `kit config
+  chunker`).
   - `-b`/`--branch <name>` &mdash; check out `<name>` instead of the remote's
     default branch. The branch MUST exist among the remote's advertised
     refs; unlike the default heuristic (current default branch, falling
@@ -2251,6 +2258,18 @@ Config / keys / version:
   are mutually exclusive; neither is needed for the common case, where
   scope is chosen automatically by whether the key is in
   `REPO_FORBIDDEN_KEYS`.
+- `kit config chunker [<chunker>]` &mdash; show or set the chunker that
+  cuts large files in this repository: `fastcdc-v1` or `fastcdc-v2`. The
+  value lives in `.kit/chunker`, not in `.kit/config`, and does not travel
+  with a clone. A repository without it uses `fastcdc-v1`, so repositories
+  created by kit 0.12 and older keep cutting as before; `kit init` sets
+  `fastcdc-v2`, and `kit clone` copies the chunker of the first chunked
+  file at the cloned HEAD (`fastcdc-v2` when there is none). A change
+  applies to files stored afterwards; stored files keep their ids, and
+  `kit status` does not report them as modified. `--global` and `--unset`
+  are refused. A repository whose `.kit/chunker` names a chunker this kit
+  does not know refuses to open; update kit. Exports through the git
+  bridge record the chunker per commit (SPEC-GIT-BRIDGE §6.1).
 - `kit config --get-regexp <regex>` &mdash; print `<key> <value>` for every
   key with a value whose name matches `<regex>`, such as
   `kit config --get-regexp alias.`. It exits `1` when nothing matches, as
@@ -2683,6 +2702,7 @@ parsing stderr.
 | ----------------------------------- | ------------------------------------------------ |
 | `.kit/`                            | Repo-local state (like `.git/`)                  |
 | `.kit/config`                      | Repo-local config &mdash; overrides user-level values  |
+| `.kit/chunker`                     | Chunker for large files; see `kit config chunker` |
 | `.kit/keys/default.key`            | Repo-local Ed25519 signing key                   |
 | `.kit/index`                       | Staging index                                    |
 | `.kit/index.lock`                  | Held by commit/checkout/merge/rebase             |

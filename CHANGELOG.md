@@ -7,6 +7,16 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Repositories name the chunker that cuts their large files in `.kit/chunker`: `fastcdc-v1` or `fastcdc-v2` (SPEC-FASTCDC §11.3). FastCDC v2 tests 32 spread hash bits instead of the 16 lowest, so cut points depend on the last 48 bytes rather than the last 17. On the six workloads of the `chunker_dedup` bench it stores 1% to 40% fewer new bytes per edit (21% to 40% on text and images) and no longer runs text chunks to the 256 KiB forced cut, for 15% to 89% more chunk objects. Every write path, from `add` and `commit` to `status` and merge conflicts, cuts with the repository's chunker. `kit config chunker [<name>]` shows or changes it; a change applies to files stored afterwards, and stored files keep their ids. `kit_core` gains `Chunker::name`, `from_name` and `from_line`, `ObjectStore::chunker`, `set_chunker` and `chunker_of_head`, `ObjectSink::chunker`, `HashOnlySink::with_chunker` and `StoreError::UnknownChunker`.
+- The git bridge exports FastCDC v2 repositories. A commit whose tree holds v2 files carries a final `kit-chunker fastcdc-v2` header, and reconstruction re-chunks that commit's files with v2 (SPEC-GIT-BRIDGE §6.1, golden vector 10). Commits of v1 history export byte for byte as before. A commit whose tree mixes v1 and v2 files is refused with `Refusal::MixedChunkers`. `kit_git_bridge::reconstruct` gains `chunker_of_commit`.
+
+### Changed
+
+- `kit init` creates FastCDC v2 repositories; `kit init --chunker fastcdc-v1` creates one that kit 0.12 cuts identically. `kit clone` keeps the chunker of the first chunked file at the cloned HEAD, and picks v2 when it has none. A repository without `.kit/chunker`, which includes every repository made by kit 0.12 and older, keeps FastCDC v1. kit 0.12 and older read v2 repositories, and they ignore the file, so they write v1 files into them; the mixed tree is valid, but the git bridge refuses to export its commits until those files are stored again with v2. A `.kit/chunker` this kit does not know refuses to open.
+- `kit_git_bridge::reconstruct::reconstruct` and `reconstruct_blob` take the chunker of the commit being rebuilt.
+
 ## [0.12.0] - 2026-11-29
 
 ### Added

@@ -238,6 +238,10 @@ pub fn run(args: &[String]) -> u8 {
         Err(e) => return emit_err(&format!("pull: {e}"), exit::GENERAL_ERROR),
     };
 
+    if let Err(e) = adopt_chunker(&target_layout) {
+        return emit_err(&format!("clone: record the chunker: {e}"), exit::CANTCREAT);
+    }
+
     // If `--sparse` was supplied, persist the patterns to
     // `.kit/sparse-checkout` so the next checkout honours them, and
     // run a verifiable sparse checkout against HEAD right now.
@@ -468,3 +472,21 @@ fn validate_origin_name(name: &str) -> Result<(), u8> {
 }
 
 use super::error as emit_err;
+
+/// Make the clone write with the chunker that the files at `HEAD` were cut
+/// with, so each file's history keeps one chunker. A `HEAD` without chunked
+/// files, or an unborn one, gets the default of `kit init`, `FastCDC` v2.
+fn adopt_chunker(layout: &kit_core::layout::RepoLayout) -> Result<(), String> {
+    let mut store = kit_core::store::ObjectStore::open(layout).map_err(|e| e.to_string())?;
+    let head = kit_core::refs::resolve_head(layout).map_err(|e| e.to_string())?;
+    let found = match head {
+        Some(head) => store.chunker_of_head(&head).map_err(|e| e.to_string())?,
+        None => None,
+    };
+    store
+        .set_chunker(
+            layout,
+            found.unwrap_or(kit_core::chunker::Chunker::FastCdcV2),
+        )
+        .map_err(|e| e.to_string())
+}

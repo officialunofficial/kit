@@ -339,7 +339,7 @@ The `chunk_size` field identifies the layout:
 
 | Value | Meaning |
 |---|---|
-| `0` | FastCDC v1, the default (SPEC-FASTCDC) |
+| `0` | FastCDC v1 (SPEC-FASTCDC) |
 | `1..=0x7FFF_FFFF` | Fixed size in bytes |
 | `0x8000_0000..=0xFFFF_FFFF` | Chunker profile ID. `0x8000_0002` names FastCDC v2 (SPEC-FASTCDC §11). Readers MUST refuse all other IDs in this range. |
 
