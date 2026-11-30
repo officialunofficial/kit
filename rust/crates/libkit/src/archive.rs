@@ -1,6 +1,6 @@
 //! Export the tree of a revision as a tar archive, for `kit archive`.
 //!
-//! [`write`] reads only the tree of the revision, never the worktree, and
+//! [`write()`] reads only the tree of the revision, never the worktree, and
 //! writes a POSIX ustar archive whose bytes depend only on the tree:
 //!
 //! - Entries follow the order of the tree, each directory before what it
