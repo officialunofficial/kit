@@ -205,7 +205,7 @@ _kit_complete() {
             COMPREPLY=( $(compgen -W "save push list pop apply drop clear show branch -u --include-untracked -a --all -m --message" -- "$cur") )
             ;;
         remote)
-            COMPREPLY=( $(compgen -W "add set remove rename get-url set-url -v --verbose --help" -- "$cur") )
+            COMPREPLY=( $(compgen -W "add set remove rename get-url set-url compact -v --verbose --help" -- "$cur") )
             ;;
         key)
             COMPREPLY=( $(compgen -W "generate list import export delete --help" -- "$cur") )

@@ -64,6 +64,16 @@ enum RemoteCmd {
     /// Change a remote's URL (`kit remote set-url <name> <url>`).
     #[command(name = "set-url")]
     SetUrl { name: String, url: String },
+    /// Merge the packs of the remote's branch pack chains into fewer packs
+    /// (`kit remote compact [<name>] [<branch>...]`), so a clone downloads
+    /// fewer packs. Every branch the remote holds when no branch is named.
+    /// The branch heads keep their values. Needs write access to the remote.
+    Compact {
+        /// The remote; `default` when omitted.
+        name: Option<String>,
+        /// The branches to merge.
+        branches: Vec<String>,
+    },
 }
 
 /// Prints each tidy-step event on stderr.
@@ -122,6 +132,80 @@ fn fail(error: remote::Error, scheme_hint: bool) -> u8 {
     emit_err(&message, exit_map::exit_code(&error))
 }
 
+/// `kit remote compact`: merge each branch's pack chain and report it.
+fn compact(
+    layout: &kit_core::layout::RepoLayout,
+    cfg: &config::LayeredConfig,
+    name: Option<&str>,
+    branches: &[String],
+) -> u8 {
+    let resolved = match libkit::push::plan_all(cfg, name) {
+        Ok(resolved) => resolved,
+        Err(e) => {
+            let error = libkit::Error::from(e);
+            return emit_err(&exit_map::message(&error), exit_map::exit_code(&error));
+        }
+    };
+    let progress = crate::progress::start(
+        "Merging packs",
+        None,
+        crate::progress::should_report(false),
+        false,
+    );
+    let remote = match crate::remote_dispatch::open_trusted_for_push(
+        &resolved.endpoint,
+        &resolved.name,
+        resolved.repo_chosen,
+        cfg,
+        layout,
+        progress.terminal(),
+    ) {
+        Ok(remote) => remote,
+        Err(libkit::transfer::Error::UntrustedRemote(msg)) => {
+            return emit_err(&msg, exit::CONFIG_ERROR);
+        }
+        Err(e) => return emit_err(&format!("open remote: {e}"), exit::PROTOCOL_ERROR),
+    };
+    let outcome = remote
+        .tx
+        .with_source(|source| {
+            crate::remote_dispatch::merge_packs_with_source(
+                layout.worktree_root(),
+                source,
+                &resolved.name,
+                branches,
+                progress.terminal(),
+            )
+        })
+        .and_then(|result| result);
+    drop(progress);
+    match outcome {
+        Ok(reports) => {
+            let mut stderr = std::io::stderr().lock();
+            for (branch, report) in reports {
+                let _ = if report.merged {
+                    writeln!(
+                        stderr,
+                        "{branch}: merged {} pack(s) in {} node(s) into {} pack(s)",
+                        report.packs_before, report.nodes_before, report.packs_after
+                    )
+                } else {
+                    writeln!(
+                        stderr,
+                        "{branch}: nothing to merge ({} pack(s))",
+                        report.packs_before
+                    )
+                };
+            }
+            exit::OK
+        }
+        Err(libkit::transfer::Error::Interrupted) => {
+            emit_err("compact: interrupted", exit::TEMPFAIL)
+        }
+        Err(e) => emit_err(&format!("compact: {e}"), exit::GENERAL_ERROR),
+    }
+}
+
 #[must_use]
 pub fn run(args: &[String]) -> u8 {
     let opts = match clap_args::parse::<RemoteOpts>("kit remote", args) {
@@ -153,7 +237,7 @@ pub fn run(args: &[String]) -> u8 {
     };
     // A change reads the repo layer again under the config lock, so two
     // `kit remote` commands at once keep both changes.
-    let config_lock = if matches!(sub, RemoteCmd::GetUrl { .. }) {
+    let config_lock = if matches!(sub, RemoteCmd::GetUrl { .. } | RemoteCmd::Compact { .. }) {
         None
     } else {
         match config::lock(&layout) {
@@ -171,6 +255,11 @@ pub fn run(args: &[String]) -> u8 {
     };
 
     match sub {
+        // Reads the remote's config and changes none, so it takes no lock.
+        RemoteCmd::Compact { name, branches } => match config::read_layered(&layout) {
+            Ok(layered) => compact(&layout, &layered, name.as_deref(), &branches),
+            Err(e) => emit_err(&format!("config: {e}"), exit::CONFIG_ERROR),
+        },
         RemoteCmd::Add { name_or_url, url } | RemoteCmd::Set { name_or_url, url } => {
             // Two forms:
             //   `kit remote add <url>`         -> flat default remote

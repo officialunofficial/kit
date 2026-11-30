@@ -30,7 +30,7 @@ use kit_sync::{
 use kit_transport_connect::PENDING_INTERRUPTED_MESSAGE;
 
 pub use error::{Error, PublishedPrefix};
-pub use kit_sync::push::{PushControl, RetryReason, StepAuthority};
+pub use kit_sync::push::{MergeReport, PushControl, RetryReason, StepAuthority};
 pub use open::{
     CLOSURE_PREFIX, Remote, Scheme, closure_url, is_connect_url, open, scheme,
     validate_connect_repository,
@@ -231,6 +231,37 @@ pub fn push_delete_with_source(
     kit_sync::push(cwd, source, &options)?
         .deleted
         .ok_or(Error::NotCommit)
+}
+
+/// Merge the packs of `branch`'s pack chain on the remote into fewer packs
+/// (SPEC-TRANSPORT §7.4). The branch head keeps its value.
+///
+/// # Errors
+/// As [`kit_sync::push::merge_branch_packs`].
+pub fn merge_branch_packs_with_source(
+    cwd: &Path,
+    source: &dyn RemoteSource,
+    remote: &str,
+    branch: &str,
+    observer: &dyn Observer<SyncEvent>,
+) -> Result<MergeReport, Error> {
+    Ok(kit_sync::push::merge_branch_packs(
+        cwd, source, remote, branch, observer,
+    )?)
+}
+
+/// The branches the remote holds, by name.
+///
+/// # Errors
+/// The listing fails.
+pub fn remote_branches(source: &dyn RemoteSource) -> Result<Vec<String>, Error> {
+    Ok(source
+        .list_branches()
+        .map_err(kit_sync::PushError::from)?
+        .into_iter()
+        .filter(|branch| branch.hash.is_some())
+        .map(|branch| branch.name)
+        .collect())
 }
 
 /// Fetch with explicit synchronization options, including attestation controls.

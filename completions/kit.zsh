@@ -582,7 +582,8 @@ _kit() {
                         'remove[remove a named remote]' \
                         'rename[rename a named remote]' \
                         'get-url[print a remote URL]' \
-                        'set-url[change a remote URL]'
+                        'set-url[change a remote URL]' \
+                        'compact[merge the packs of remote branch chains]'
                     ;;
                 grant)
                     _arguments \
