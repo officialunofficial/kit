@@ -27,7 +27,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tempfile::TempDir;
 
-const HEAD: &str = "refs/heads/main";
+pub(super) const HEAD: &str = "refs/heads/main";
 const DEPTH: usize = 3;
 
 type Hook<'a> = Box<dyn FnOnce(&Remote<'a>) + Send + 'a>;
@@ -37,20 +37,20 @@ type Hook<'a> = Box<dyn FnOnce(&Remote<'a>) + Send + 'a>;
 /// for readers. `atomic` makes it claim an atomic advance instead, and
 /// `serialized = false` makes it claim neither. `tickets` makes it limit the
 /// tickets of an advance, which sends a push through the split planner.
-struct Remote<'a> {
-    inner: MemoryTransport,
+pub(super) struct Remote<'a> {
+    pub(super) inner: MemoryTransport,
     lock: Mutex<()>,
-    atomic: bool,
-    serialized: bool,
+    pub(super) atomic: bool,
+    pub(super) serialized: bool,
     tickets: bool,
     /// Answer the next advance as a server that lost a delta base does.
     lose_delta_base: AtomicBool,
     /// The packs uploaded so far.
-    uploads: AtomicUsize,
+    pub(super) uploads: AtomicUsize,
     /// The packs uploaded when each advance began, in order.
     uploads_at_advance: Mutex<Vec<usize>>,
     /// Stop the next advance after its packmap write, as a crash would.
-    crash: AtomicBool,
+    pub(super) crash: AtomicBool,
     /// Run once at the start of the next advance, before its checks.
     before_advance: Mutex<Option<Hook<'a>>>,
     /// The head condition of every advance, in order.
@@ -58,7 +58,7 @@ struct Remote<'a> {
 }
 
 impl<'a> Remote<'a> {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             inner: MemoryTransport::new(),
             lock: Mutex::new(()),
@@ -74,7 +74,7 @@ impl<'a> Remote<'a> {
         }
     }
 
-    fn before_advance(&self, hook: impl FnOnce(&Remote<'a>) + Send + 'a) {
+    pub(super) fn before_advance(&self, hook: impl FnOnce(&Remote<'a>) + Send + 'a) {
         *self.before_advance.lock().unwrap() = Some(Box::new(hook));
     }
 }
@@ -205,18 +205,23 @@ impl Transport for Remote<'_> {
     }
 }
 
-fn store() -> (TempDir, ObjectStore) {
+pub(super) fn store() -> (TempDir, ObjectStore) {
     let dir = TempDir::new().unwrap();
     let store = ObjectStore::init(&RepoLayout::single(dir.path())).unwrap();
     (dir, store)
 }
 
-fn put(store: &ObjectStore, object: &Object) -> Hash {
+pub(super) fn put(store: &ObjectStore, object: &Object) -> Hash {
     store.write(&serialize::serialize(object).unwrap()).unwrap()
 }
 
 /// A commit whose tree holds `files`.
-fn commit(store: &ObjectStore, files: &[(&str, &str)], parents: &[Hash], seed: u8) -> Hash {
+pub(super) fn commit(
+    store: &ObjectStore,
+    files: &[(&str, &str)],
+    parents: &[Hash],
+    seed: u8,
+) -> Hash {
     let mut entries: Vec<TreeEntry> = files
         .iter()
         .map(|(name, data)| TreeEntry {
@@ -246,7 +251,7 @@ fn commit(store: &ObjectStore, files: &[(&str, &str)], parents: &[Hash], seed: u
     )
 }
 
-fn push(
+pub(super) fn push(
     remote: &Remote<'_>,
     store: &ObjectStore,
     tip: Hash,
@@ -256,7 +261,7 @@ fn push(
 }
 
 /// A push with its own re-baseline threshold; zero never re-baselines.
-fn push_at(
+pub(super) fn push_at(
     remote: &Remote<'_>,
     store: &ObjectStore,
     tip: Hash,
@@ -277,7 +282,7 @@ fn push_at(
 }
 
 /// The packmap chain of `main`, newest node first.
-fn chain(remote: &Remote<'_>) -> Vec<transfer::PackListNode> {
+pub(super) fn chain(remote: &Remote<'_>) -> Vec<transfer::PackListNode> {
     let mut nodes = Vec::new();
     let mut cursor = remote.read_ref(&packmap_ref("main")).unwrap();
     while let Some(key) = cursor {
@@ -296,7 +301,7 @@ fn chain(remote: &Remote<'_>) -> Vec<transfer::PackListNode> {
 /// Whether the packmap chain alone rebuilds the closure of `head`: every
 /// pack it names, unpacked oldest first into an empty store, yields every
 /// object `head` reaches.
-fn rebuilds(remote: &Remote<'_>, head: Hash) -> bool {
+pub(super) fn rebuilds(remote: &Remote<'_>, head: Hash) -> bool {
     let (_dir, fresh) = store();
     let mut nodes = chain(remote);
     nodes.reverse();
@@ -375,7 +380,7 @@ fn reset_to(remote: &Remote<'_>, store: &ObjectStore, tip: Hash) {
 }
 
 /// A remote that offers the advance `kind` names.
-fn remote_of<'a>(kind: &str) -> Remote<'a> {
+pub(super) fn remote_of<'a>(kind: &str) -> Remote<'a> {
     Remote {
         atomic: kind == "atomic",
         serialized: kind != "ordered",

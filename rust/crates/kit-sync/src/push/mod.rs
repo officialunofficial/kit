@@ -17,6 +17,7 @@ mod delete;
 mod deltas;
 mod error;
 mod force;
+mod merge;
 mod packmap;
 mod split;
 mod tags;
@@ -27,6 +28,7 @@ use deltas::encode_delta_candidates_batch;
 #[cfg(test)]
 use deltas::{DELTA_CANDIDATE_BATCH_CAP, cache_delta_bases, delta_plan_fanout_threshold};
 pub use error::PushError;
+pub use merge::{MergeReport, merge_branch_packs};
 use packmap::{PACKMAP_CAS_ATTEMPTS, advance_packmap, commit_head};
 pub use split::{MAX_CHAIN_COMMITS, MAX_SPLIT_STEPS, PushControl, StepAuthority, plan_push_steps};
 pub use tags::{
@@ -1616,6 +1618,8 @@ fn should_seal<W>(
     )
 }
 
+#[cfg(test)]
+mod merge_tests;
 #[cfg(test)]
 mod packmap_tests;
 #[cfg(test)]
