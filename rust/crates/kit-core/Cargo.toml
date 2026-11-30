@@ -54,7 +54,7 @@ ed25519-dalek = { version = "3.0.0", default-features = false, features = ["allo
 # multiscalar multiplication of the batch check. `precomputed-tables` keeps
 # the basepoint tables that make [s]B fast in signing and verification;
 # `zeroize` clears scalars on drop.
-curve25519-dalek = { version = "5.0.0", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
+curve25519-dalek = { version = "5.1.0", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
 sha2 = { version = "0.11.1", default-features = false }
 getrandom = "0.4.3"
 # `delta::encode`'s block-hash index (a `HashMap<u64, u32>` keyed by an
