@@ -1365,7 +1365,7 @@ as
 .Ql kit+closure:// Ns Ar dir
 or the path of its
 .Pa MANIFEST.mkcl .
-.It Cm remote Oo Cm add | Cm set | Cm remove | Cm rename Oc Op Ar args ...
+.It Cm remote Oo Cm add | Cm set | Cm remove | Cm rename | Cm compact Oc Op Ar args ...
 Show or configure remotes. With no subcommand, lists the configured
 remotes.
 .Cm add
@@ -1388,6 +1388,12 @@ renames a named remote and repoints any branch upstream tracking it.
 Removing or renaming a remote never touches the user-scoped
 .Ar trusted_remote_endpoint ,
 which is keyed by exact URL rather than remote name.
+.Cm compact Op Ar name Op Ar branch ...
+merges the packs of each branch's pack chain on the remote into as few
+packs as its limits allow and replaces the chain with one node that lists
+them; with no branch, every branch the remote holds.
+The merged packs hold exactly the objects they replace and the heads keep
+their values.
 .It Cm cherry-pick Oo Fl n | Fl Fl no-commit Oc Oo Fl m Ar parent-number Oc Oo Fl X Ar option Oc Ar hash | Fl Fl continue | Fl Fl abort
 Apply a single commit from elsewhere onto HEAD.
 .Fl n

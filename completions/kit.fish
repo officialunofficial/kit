@@ -396,8 +396,8 @@ complete -c kit -n "__fish_seen_subcommand_from stash; \
     and not __fish_seen_subcommand_from save push list pop apply drop clear show" \
     -a "save push list pop apply drop clear show"
 complete -c kit -n "__fish_seen_subcommand_from remote; \
-    and not __fish_seen_subcommand_from add set remove rename" \
-    -a "add set remove rename"
+    and not __fish_seen_subcommand_from add set remove rename compact" \
+    -a "add set remove rename compact"
 complete -c kit -n "__fish_seen_subcommand_from key; \
     and not __fish_seen_subcommand_from generate list import export delete" \
     -a "generate list import export delete"

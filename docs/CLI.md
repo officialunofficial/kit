@@ -1541,6 +1541,20 @@ Remote / sync:
 - `kit remote get-url <name>` &mdash; print a remote's URL (use `default` for
   the flat default remote). `kit remote set-url <name> <url>` &mdash; change an
   existing remote's URL (validated like `remote add`).
+- `kit remote compact [<name>] [<branch>...]` &mdash; merge the packs of each
+  named branch's pack chain on the remote `<name>` (`default` when omitted)
+  into as few packs as the remote's limits allow, and replace the chain with
+  one node that lists them (SPEC-TRANSPORT §7.4). With no branch, every
+  branch the remote holds. The merged packs hold exactly the objects of the
+  packs they replace, and the branch heads keep their values, so the step
+  changes no history. A clone then downloads a few packs instead of one per
+  push. A clone that is behind downloads the merged packs once. The command
+  downloads every pack of the chain, so it needs read and write access, and
+  on a server with write grants it needs the `f` permission. A push that
+  lands during the merge makes the merge read the chain again, up to eight
+  times. A chain of one node and one pack is left alone. Nothing runs this
+  step on its own: a remote where nobody runs it stays correct, and its
+  clones download one pack per push.
 
 Clone, fetch and pull also fetch portable attestations by default. They read
 `refs/kit/attestmap` before listing code, then save valid envelopes whose

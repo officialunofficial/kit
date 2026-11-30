@@ -424,6 +424,33 @@ pub(crate) fn push_all_with_source(
     )
 }
 
+/// Merge the pack chains of `branches` on the remote, or of every branch it
+/// holds when `branches` is empty; see
+/// [`transfer::merge_branch_packs_with_source`]. Stops at the first branch
+/// that fails.
+pub(crate) fn merge_packs_with_source(
+    cwd: &Path,
+    source: &dyn kit_sync::RemoteSource,
+    remote: &str,
+    branches: &[String],
+    terminal: &Terminal,
+) -> Result<Vec<(String, transfer::MergeReport)>, Error> {
+    let layout = kit_core::layout::discover(cwd)?;
+    let (_, observer) = push_inputs(&layout, None, terminal);
+    let names = if branches.is_empty() {
+        transfer::remote_branches(source)?
+    } else {
+        branches.to_vec()
+    };
+    names
+        .into_iter()
+        .map(|branch| {
+            transfer::merge_branch_packs_with_source(cwd, source, remote, &branch, &observer)
+                .map(|report| (branch, report))
+        })
+        .collect()
+}
+
 /// Push local tags to the remote; see [`transfer::push_tags_with_source`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn push_tags_with_source(
