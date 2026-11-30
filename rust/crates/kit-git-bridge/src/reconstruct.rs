@@ -73,11 +73,20 @@ fn finish(object: Object, extras: Vec<(Hash, Vec<u8>)>) -> Result<Reconstructed,
     })
 }
 
+/// §9 blob rule for a blob reached from a commit without a `kit-chunker`
+/// header: [`reconstruct_blob_with`] `FastCDC` v1.
+///
+/// # Errors
+/// As [`reconstruct_blob_with`].
+pub fn reconstruct_blob(body: &[u8]) -> Result<Reconstructed, BridgeError> {
+    reconstruct_blob_with(body, Chunker::FastCdcV1)
+}
+
 /// §9 blob rule: ≤ 1 MiB → plain blob; larger → chunk blobs cut with
 /// `chunker` + a manifest naming it (mirrors `worktree::store_file_object`).
 /// `chunker` is the one the commit that reaches the blob names
 /// ([`chunker_of_commit`]).
-pub fn reconstruct_blob(body: &[u8], chunker: Chunker) -> Result<Reconstructed, BridgeError> {
+pub fn reconstruct_blob_with(body: &[u8], chunker: Chunker) -> Result<Reconstructed, BridgeError> {
     if body.len() as u64 <= CHUNK_THRESHOLD {
         return finish(
             Object::Blob(Blob {
@@ -198,7 +207,8 @@ pub fn reconstruct_commit(body: &[u8]) -> Result<Reconstructed, BridgeError> {
     }
     let chunker = parsed.chunker()?;
     let probe = kit_core::hash::ZERO; // hash input unused by translate_commit checks
-    let retrans = translate::translate_commit(&probe, &commit, &tree_id, &parent_ids, chunker)?;
+    let retrans =
+        translate::translate_commit_with(&probe, &commit, &tree_id, &parent_ids, chunker)?;
     if retrans.body != body {
         return Err(BridgeError::Integrity(
             "commit re-translation mismatch (not a bridge-emitted commit)".into(),
@@ -264,15 +274,27 @@ pub fn reconstruct_tag(body: &[u8]) -> Result<Reconstructed, BridgeError> {
     finish(Object::Tag(tag), Vec::new())
 }
 
-/// Dispatch on git type. `chunker` applies to a blob only; see
-/// [`reconstruct_blob`].
+/// Dispatch on git type, reconstructing a blob with `FastCDC` v1: the rule
+/// for blobs reached from a commit without a `kit-chunker` header.
+///
+/// # Errors
+/// As [`reconstruct_with`].
 pub fn reconstruct(
+    obj: &GitObject,
+    resolve: &impl Fn(&Sha1Id) -> Option<Hash>,
+) -> Result<Reconstructed, BridgeError> {
+    reconstruct_with(obj, resolve, Chunker::FastCdcV1)
+}
+
+/// Dispatch on git type. `chunker` applies to a blob only; see
+/// [`reconstruct_blob_with`].
+pub fn reconstruct_with(
     obj: &GitObject,
     resolve: &impl Fn(&Sha1Id) -> Option<Hash>,
     chunker: Chunker,
 ) -> Result<Reconstructed, BridgeError> {
     match obj.gtype {
-        GitType::Blob => reconstruct_blob(&obj.body, chunker),
+        GitType::Blob => reconstruct_blob_with(&obj.body, chunker),
         GitType::Tree => reconstruct_tree(&obj.body, resolve),
         GitType::Commit => reconstruct_commit(&obj.body),
         GitType::Tag => reconstruct_tag(&obj.body),

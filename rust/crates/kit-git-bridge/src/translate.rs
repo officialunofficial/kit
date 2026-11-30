@@ -207,10 +207,24 @@ pub fn translate_tree(
     })
 }
 
+/// §6: commit with the pinned header layout, for a tree whose chunked
+/// files (if any) are `FastCDC` v1, so no `kit-chunker` header is emitted.
+///
+/// # Errors
+/// As [`translate_commit_with`].
+pub fn translate_commit(
+    hash: &Hash,
+    c: &Commit,
+    tree_id: &Sha1Id,
+    parent_ids: &[Sha1Id],
+) -> Result<GitObject, BridgeError> {
+    translate_commit_with(hash, c, tree_id, parent_ids, Chunker::FastCdcV1)
+}
+
 /// §6: commit with the pinned header layout. `chunker` is the chunker
 /// of the chunked files in the commit's tree (§4); a chunker other than
 /// `FastCDC` v1 is named in a last `kit-chunker` header.
-pub fn translate_commit(
+pub fn translate_commit_with(
     hash: &Hash,
     c: &Commit,
     tree_id: &Sha1Id,
@@ -585,7 +599,7 @@ fn translate_one<S: ObjectSource>(
                         .ok_or_else(|| BridgeError::Source("commit parent not translated".into()))
                 })
                 .collect::<Result<_, _>>()?;
-            translate_commit(hash, c, &tree_id, &parent_ids, chunker)
+            translate_commit_with(hash, c, &tree_id, &parent_ids, chunker)
         }
         Object::Tag(t) => {
             let target_id = resolve(&t.target)

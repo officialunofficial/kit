@@ -157,9 +157,7 @@ fn full_round_trip_bit_exact_with_signatures() {
         let original = store.read(kit_hash).unwrap();
         // Chunked manifests reconstruct from the flattened blob along
         // with their chunk blobs; everything else 1:1.
-        let rec =
-            reconstruct::reconstruct(git_obj, &|id| inverse.get(id).copied(), Chunker::FastCdcV1)
-                .unwrap();
+        let rec = reconstruct::reconstruct(git_obj, &|id| inverse.get(id).copied()).unwrap();
         assert_eq!(rec.hash, *kit_hash, "hash mismatch");
         assert_eq!(
             rec.bytes,
@@ -446,8 +444,8 @@ fn a_fastcdc_v2_commit_round_trips_with_its_chunker_header() {
         ShallowVerdict::Verified
     );
     for (kit_hash, git_obj) in &emitted {
-        let rec =
-            reconstruct::reconstruct(git_obj, &|id| inverse.get(id).copied(), chunker).unwrap();
+        let rec = reconstruct::reconstruct_with(git_obj, &|id| inverse.get(id).copied(), chunker)
+            .unwrap();
         assert_eq!(rec.hash, *kit_hash);
         assert_eq!(rec.bytes, store.read(kit_hash).unwrap());
         for (h, bytes) in rec.extras {
@@ -457,12 +455,7 @@ fn a_fastcdc_v2_commit_round_trips_with_its_chunker_header() {
     // The flattened blob reconstructs to the v1 id under the v1 rule.
     let big = emitted.iter().find(|(h, _)| *h == manifest).unwrap();
     let v1 = kit_core::worktree::store_file_object(&store, &data).unwrap();
-    assert_eq!(
-        reconstruct::reconstruct_blob(&big.1.body, Chunker::FastCdcV1)
-            .unwrap()
-            .hash,
-        v1
-    );
+    assert_eq!(reconstruct::reconstruct_blob(&big.1.body).unwrap().hash, v1);
 }
 
 /// §4: a commit whose tree holds files cut with two chunkers has no single
