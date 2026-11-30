@@ -341,7 +341,7 @@ fn golden_vectors_match() {
     let inverse: HashMap<[u8; 20], Hash> = known.iter().map(|(k, v)| (*v, *k)).collect();
     for (name, h) in &vectors {
         let git = &emitted[h];
-        let rec = reconstruct::reconstruct(git, &|id| inverse.get(id).copied(), Chunker::FastCdcV1)
+        let rec = reconstruct::reconstruct(git, &|id| inverse.get(id).copied())
             .unwrap_or_else(|e| panic!("{name}: reconstruction failed: {e}"));
         assert_eq!(rec.hash, *h, "{name}: round-trip hash mismatch");
         let original = kit_core::serialize(&src.read_object(h).unwrap()).unwrap();
@@ -382,7 +382,7 @@ fn golden_vectors_match() {
     let blob = &emitted[&tree.entries[0].object_hash];
     let v1 = vectors.iter().find(|(n, _)| *n == "chunked_blob").unwrap();
     assert_eq!(blob.id(), emitted[&v1.1].id());
-    let rebuilt = reconstruct::reconstruct_blob(&blob.body, chunker).unwrap();
+    let rebuilt = reconstruct::reconstruct_blob_with(&blob.body, chunker).unwrap();
     assert_eq!(rebuilt.hash, tree.entries[0].object_hash);
 
     // The empty tree pins git's well-known id (§13.2).
