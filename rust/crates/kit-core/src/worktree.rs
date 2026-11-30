@@ -1425,7 +1425,7 @@ fn check_one_staged_object(
 ///
 /// Files at or below [`CHUNK_THRESHOLD`] become a single
 /// [`Blob`](crate::object::Blob). Files above the threshold are split
-/// with [`FastCdc::v1`]; each chunk is stored as a `Blob`, and the
+/// with the sink's chunker ([`ObjectSink::chunker`]); each chunk is stored as a `Blob`, and the
 /// file is represented by a [`ChunkedBlob`]
 /// manifest whose hash is returned and lands in the parent tree. See
 /// `SPEC-FASTCDC.md` and `SPEC-OBJECTS.md` §7.
@@ -2132,14 +2132,16 @@ fn chunk_slices(data: &[u8], chunker: Chunker) -> impl Iterator<Item = &[u8]> {
 }
 
 /// Build the canonical [`ChunkedBlob`] manifest for `data`: split with
-/// [`FastCdc::v1`], address each chunk by its **Blob object id** — the hash of
+/// [`FastCdc::v1`](crate::chunker::FastCdc::v1), address each chunk by its **Blob object id** — the hash of
 /// the chunk's canonical Blob bytes (`blob_prologue ‖ chunk`), i.e. the id the
 /// chunk Blob is stored under — and set `chunk_size = 0` (content-defined).
 ///
 /// This is the single source of the manifest recipe: [`hash_file_object`]
 /// (read-only change detection) and a wasm32 encoder both build through
-/// it, and [`store_file_object`] writes the chunk Blobs under these same ids,
-/// so every path agrees on the manifest — and thus on its merkle root.
+/// it, and [`store_file_object`] in a FastCDC v1 store writes the chunk Blobs
+/// under these same ids, so every v1 path agrees on the manifest — and thus on
+/// its merkle root. [`chunked_blob_from_bytes_with`] is the recipe for another
+/// chunker.
 ///
 /// # Errors
 /// [`WorktreeError::Object`] if a chunk length exceeds the wire-format cap,
