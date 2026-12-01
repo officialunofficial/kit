@@ -365,11 +365,13 @@ steps:
   # sanitizer does not support musl. Each target then runs as its binary.
   # The step waits for the compile-heavy steps. Eight sanitizer builds next to
   # them used all the memory of the machine, and the kernel stopped the build.
+  # It does not wait for ignored-lane. That lane runs prebuilt test binaries one
+  # at a time and does not compile, so it takes little memory.
   # Link-time optimization is off, because it needs several gigabytes for each
   # target and a smoke run of five seconds gains nothing from it.
   - name: ${_CI_IMAGE}
     id: fuzz-smoke
-    waitFor: ['lint', 'nextest-3', 'ignored-lane', 'tests-misc']
+    waitFor: ['lint', 'nextest-3', 'tests-misc']
     timeout: 4500s
     entrypoint: bash
     env:
