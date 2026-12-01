@@ -28,12 +28,20 @@ jobs:
         with:
           persist-credentials: false
 
-      # The action has a full commit SHA and the tool has one exact version.
-      # The action checks the download against a checksum.
+      # The tool has one exact version. The workflow checks the download against
+      # the SHA-256 hash of that release.
       - name: Install actionlint
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
-        with:
-          tool: actionlint@1.7.7
+        env:
+          ACTIONLINT_VERSION: "1.7.7"
+          ACTIONLINT_SHA256: 401942f9c24ed71e4fe71b76c7d638f66d8633575c4016efd2977ce7c28317d0
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_arm64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # actionlint bundles shellcheck. The gate fails only on error severity,
       # so style suggestions in existing `run:` blocks do not block a merge.
