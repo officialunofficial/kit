@@ -67,7 +67,7 @@ The split follows guidance from Google and its partners:
 - `mutants.yml` runs for hours. A pull request mutates only the changed lines, and a weekly run sweeps the security crates.
 - `fuzz.yml` runs one job per fuzz target every night with a floating nightly toolchain. It keeps crash artifacts on GitHub. The `fuzz-smoke` job of `gates.yml` covers the pinned nightly.
 - `formal.yml` needs Java, Node and Apalache, and its jobs run for hours.
-- `macos.yml` runs the macOS test leg on `main` when Rust code, scripts or the workflow change, and on demand. A newer push cancels the older run.
+- `macos.yml` runs the macOS test leg by hand only. A maintainer starts it before a release. It never runs on a push or a pull request.
 - `dependabot-auto-merge.yml` acts on pull requests of Dependabot.
 - `release-plz.yml` opens the release pull request. It does nothing until a maintainer enables it with a repository variable.
 - `release.yml` signs and publishes a release. The signing identity is the workflow itself.
