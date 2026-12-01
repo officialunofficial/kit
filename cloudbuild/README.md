@@ -24,6 +24,7 @@ owns only the work that Cloud Build cannot do:
 | Third-party notices, release artifact check, publish dry run | Cloud Build (`supply.yaml`) | Runs on Linux. |
 | Latest-release probe of the Connect stack | Cloud Build (`connect-latest.yaml`) | Runs on Linux. |
 | Public Rust checks (`rust.yml`) | GitHub Actions | Contributors read the result on GitHub. |
+| Docs, wasm, fuzz smoke, golden, unsafe and writing checks (`gates.yml`) | GitHub Actions | Contributors read the result on GitHub, and public runners cost nothing. |
 | Weekly advisory sweep (`rust-security.yml`) | GitHub Actions | It runs on a schedule, and it shows the result on GitHub. |
 | macOS tests (`macos.yml`) | GitHub Actions | Cloud Build has no macOS machines. |
 | Release (`release.yml`) | GitHub Actions | The signing identity is the workflow itself. |
@@ -31,7 +32,7 @@ owns only the work that Cloud Build cannot do:
 | Nightly fuzz (`fuzz.yml`) | GitHub Actions | It needs a floating nightly toolchain, a matrix of one job per target, and crash artifacts that GitHub keeps. |
 | Nightly formal verification (`formal.yml`) | GitHub Actions | It needs Java, Node and Apalache, which the builder image does not hold. |
 
-Only `rust.yml`, `rust-security.yml`, `docs-lint.yml`, `proto.yml` and
+Only `rust.yml`, `gates.yml`, `rust-security.yml`, `docs-lint.yml`, `proto.yml` and
 `third-party-notices.yml` repeat the gate commands of Cloud Build. They run the same commands, so a result on one service predicts the
 other. `scripts/test-ci-gates.py` fails when any other workflow file repeats a
 gate command of Cloud Build.
@@ -39,6 +40,7 @@ gate command of Cloud Build.
 ### Why each remaining workflow stays
 
 - `rust.yml` stays because contributors read the result on GitHub. Its jobs run the commands of the `fmt`, `lint`, `tests-misc`, `version` and nextest steps. Its `Rust CI gate` job is the one GitHub check to require.
+- `gates.yml` stays because it moves the gates that `rust.yml` lacks to GitHub Actions. Its jobs run the commands of the `docs`, `cli-baseline`, `wasm`, `fuzz-smoke`, `golden`, `unsafe` and `writing` steps. Its `Gates CI gate` job is the second GitHub check to require.
 - `rust-security.yml` stays because it runs on a schedule and shows the result on GitHub. It runs the commands of the `supply` step.
 - `docs-lint.yml` stays because contributors read the spec and path checks on GitHub when they change a document.
 - `actionlint.yml` stays because contributors read the workflow lint on GitHub when they change a workflow. The `workflows` step of `ci.yaml` runs the same tool.

@@ -268,7 +268,7 @@ class Gates(unittest.TestCase):
         # These workflows repeat the gates on purpose, so that contributors
         # read the result on GitHub. The tests below pin the commands of the
         # first two.
-        public = {"rust.yml", "rust-security.yml", "docs-lint.yml", "proto.yml", "third-party-notices.yml"}
+        public = {"rust.yml", "gates.yml", "rust-security.yml", "docs-lint.yml", "proto.yml", "third-party-notices.yml"}
         # These gate scripts run only on GitHub. Cloud Build must not run them.
         github_only = {"semver.yml": "scripts/check-semver.sh"}
         cloudbuild = "".join(p.read_text() for p in sorted((ROOT / "cloudbuild").glob("*.yaml")))
