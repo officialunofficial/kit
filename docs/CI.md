@@ -49,7 +49,7 @@ The split follows guidance from Google and its partners:
 - A newer push to a pull request cancels the older run.
 - Every action has a full commit SHA. Every tool has one exact version.
 - Every job has a time limit.
-- The Rust jobs of `rust.yml` use [kache](https://github.com/kunobi-ninja/kache) for the build cache, with one `manifest-key` for each job. A rerun of an unchanged commit takes about 3 minutes in the nextest jobs, against about 8 with the lockfile cache.
+- The Rust jobs use the lockfile cache of `rust-cache`. A test of [kache](https://github.com/kunobi-ninja/kache) with the GitHub cache backend ran the nextest jobs in 7.0 to 9.0 minutes on a fresh pull request, the same as `rust-cache` (7.4 to 8.7). A rerun on the branch that saved the cache took about 3 minutes, but a normal pull request does not get that. Try an S3 or R2 backend before you try kache again.
 - A job that runs several gates runs all of them and fails at the end, so one run shows every failure.
 - `scripts/test-ci-gates.py` pins these rules.
 
