@@ -1,7 +1,7 @@
 name: "CI: Rust"
 
-# The public Rust checks. Each job runs the commands of the matching
-# cloudbuild/ci.yaml step, so a contributor sees the same result on GitHub.
+# The public Rust checks: format, clippy, the minimum Rust version, doctests,
+# the version contract and the tests. gates.yml holds the other Linux gates.
 # `Rust CI gate` is the one check to require in branch protection.
 #
 # The Rust version comes from rust/rust-toolchain.toml through the setup-rust

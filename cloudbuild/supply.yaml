@@ -7,7 +7,7 @@
 #                          when a dependency changes and not at tag time.
 #                          cargo-about and cargo-deny parse license
 #                          expressions with different code, so this check is
-#                          not a copy of the cargo-deny gate in ci.yaml.
+#                          not a copy of the cargo-deny gate in gates.yml.
 #   release-artifact-check The release profile build of the `kit` binary and
 #                          the check of its dependency features. The build is
 #                          slow, so the trigger runs it only when an input

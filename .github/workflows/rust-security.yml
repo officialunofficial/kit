@@ -2,7 +2,7 @@ name: "Security: Rust"
 
 # The weekly advisory sweep. A new advisory can match a dependency tree that
 # did not change, so no push or pull request starts this check by itself.
-# The commands are the ones of the `supply` step in cloudbuild/ci.yaml.
+# The commands are the ones of the `supply` job of gates.yml.
 # The --ignore list below equals the ignore list of rust/deny.toml.
 
 on:

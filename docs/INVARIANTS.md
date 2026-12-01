@@ -410,7 +410,7 @@ only at release time, where this check fails at the PR.
 
 **Enforced by:** `scripts/check-cli-baseline.sh` (a `cargo tree` model of
 the graph plus a grep of `commands/serve/`), run by the
-`cli-baseline` step of `cloudbuild/ci.yaml`. The release build's real compiler
+`cli-baseline` job of `.github/workflows/gates.yml`. The release build's real compiler
 artifacts are checked by `scripts/check-release-artifact-features.sh` against
 `scripts/release/kit-packages.golden`.
 

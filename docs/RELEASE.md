@@ -670,8 +670,8 @@ sha256sum -c THIRD-PARTY-NOTICES.sha256 || shasum -a 256 -c THIRD-PARTY-NOTICES.
 `cargo about generate` fails the `third-party-notices` job outright if any
 dependency's license isn't in `rust/about.toml`'s `accepted` list &mdash; that list
 is kept in lockstep with `rust/deny.toml`'s `[licenses] allow` list (the
-license check cargo-deny already runs on every PR in the `supply` step of
-`cloudbuild/ci.yaml`). The `third-party-notices` step of
+license check cargo-deny already runs on every PR in the `supply` job of
+`.github/workflows/gates.yml`). The `third-party-notices` step of
 `cloudbuild/supply.yaml` runs the same `cargo about generate` check on every
 PR that touches the dependency graph, so an unapproved license is caught
 before a release attempt, not during one.
