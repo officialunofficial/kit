@@ -156,10 +156,17 @@ jobs:
           echo "expected: [$expected]"
           test "$out" = "$expected"
 
+  # Each matrix entry builds the tests and runs one share of them. The cache
+  # holds the dependencies, so a build takes about 5 minutes. Three entries run
+  # a third of the tests each. The fourth runs the ignored boundary assertions.
   nextest:
-    name: nextest
+    name: nextest ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1", "2", "3", ignored]
     env:
       KIT_TEST_STRICT: "1"
     steps:
@@ -175,17 +182,22 @@ jobs:
         uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
         with:
           tool: cargo-nextest
-      - name: Run the tests
+      - name: Run one third of the tests
+        if: matrix.part != 'ignored'
         working-directory: rust
-        run: cargo nextest run --locked --workspace --all-features --no-fail-fast --profile ci
+        env:
+          PART: ${{ matrix.part }}
+        run: >-
+          cargo nextest run --locked --workspace --all-features --no-fail-fast
+          --profile ci --partition "count:${PART}/3"
       - name: Run ignored boundary assertions
+        if: matrix.part == 'ignored'
         working-directory: rust
         run: >-
           cargo nextest run --locked --workspace --all-features
           --no-fail-fast --profile ignored-lane --run-ignored ignored-only
           --test-threads 1
           -E 'test(/many_random_histories_plan_complete_packs|a_span_one_byte_over_the_cap|the_scan_covers_a_file_of_one_gibibyte|a_file_that_grows_past_the_limit|a_repository_with_many_branches_clones_fetches_and_pulls_over_ssh/)'
-
 
   # The one check to require. It runs when a job fails, is skipped or is
   # cancelled, and it passes only when every job succeeded.
