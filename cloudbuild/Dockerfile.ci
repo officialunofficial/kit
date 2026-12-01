@@ -1,6 +1,6 @@
 # Toolchain image for the Cloud Build pipeline of kit.
 #
-# cloudbuild/builder.yaml builds and pushes this image. cloudbuild/ci.yaml,
+# cloudbuild/builder.yaml builds and pushes this image.
 # cloudbuild/supply.yaml and cloudbuild/connect-latest.yaml run it, so each
 # step calls `cargo` directly and installs no tool. The image gives:
 #   - one place that pins every tool version,
@@ -18,7 +18,7 @@ FROM rust:${RUST_VERSION}-bookworm
 # clang: the wasm32 build of kit-client compiles the zstd C library.
 # git: the writing and generated-code checks read the repository.
 # python3-venv, python3-pip: the golden checks install their Python packages.
-# mold: links the nextest archive (cloudbuild/ci.yaml).
+# mold: no build uses it now. A change of the image can drop it.
 # unzip: unpacks protoc below.
 # xz-utils: unpacks the Node tarball below.
 RUN apt-get update \
@@ -46,8 +46,9 @@ RUN curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/nod
 
 # rustfmt and clippy for the lint gates. The wasm32 target is for the kit-client
 # build and the generated-code check. The dated nightly toolchain is only for
-# cargo-fuzz, which needs sanitizer flags. Its date appears in cloudbuild/ci.yaml
-# too, and scripts/test-ci-gates.py checks that both agree.
+# cargo-fuzz, which needs sanitizer flags. Its date appears in the
+# fuzz-smoke job of .github/workflows/gates.yml too, and
+# scripts/test-ci-gates.py checks that both agree.
 RUN rustup component add rustfmt clippy \
     && rustup target add wasm32-unknown-unknown \
     && rustup toolchain install nightly-2026-10-01 --profile minimal

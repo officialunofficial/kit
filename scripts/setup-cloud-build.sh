@@ -84,14 +84,6 @@ mk_push() { local n="$1"; shift; mk "$n" --branch-pattern='^main$' "$@"; }
 
 echo "== triggers =="
 
-# The main suite. No path filter: the writing and path checks read the
-# documents too, so a change to a document can fail them.
-mk_pr   kit-ci-pr   --build-config=cloudbuild/ci.yaml --comment-control="$COL"
-# A push to main starts nothing: the sentinel path never changes. Run it by
-# hand: gcloud builds triggers run kit-ci-main --branch=main
-mk_push kit-ci-main --build-config=cloudbuild/ci.yaml \
-        --included-files=cloudbuild/scheduled-main.sentinel
-
 # Third-party notices and the release artifact check. They run only when an
 # input that can change the result changes.
 SUPPLY_FILES='rust/Cargo.lock','rust/Cargo.toml','rust/crates/**/Cargo.toml','rust/crates/kit-bin/**','rust/about.toml','rust/about.hbs','rust/rust-toolchain.toml','scripts/check-release-artifact-features.sh','scripts/check-publish.sh','scripts/release/**','.github/workflows/release.yml','cloudbuild/supply.yaml'
@@ -130,7 +122,6 @@ mk_weekly() {
 }
 if [ "${ENABLE_SCHEDULED_TRIGGERS:-0}" = "1" ]; then
   echo "== weekly triggers =="
-  mk_weekly kit-ci-weekly      cloudbuild/ci.yaml              '0 6 * * 1'
   mk_weekly kit-connect-weekly cloudbuild/connect-latest.yaml  '23 5 * * 1'
 fi
 

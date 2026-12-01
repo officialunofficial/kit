@@ -1,10 +1,10 @@
-# Local CI parity. Each `ci-*` recipe runs commands that cloudbuild/ci.yaml
-# or cloudbuild/supply.yaml runs, so the recipes hold no logic of their own.
-# Change a recipe when the matching Cloud Build step changes.
+# Local CI parity. Each `ci-*` recipe runs commands that the GitHub workflows
+# or cloudbuild/supply.yaml run, so the recipes hold no logic of their own.
+# Change a recipe when the matching workflow job or Cloud Build step changes.
 #
 # Run `just ci` for every recipe. Run one recipe to check one gate.
 #
-# Four Cloud Build parts have no recipe here:
+# Four CI parts have no recipe here:
 #   - the sccache and mold setup, which only speeds up the build;
 #   - the three-way split of the nextest run, which `ci-test` runs as one;
 #   - the fuzz smoke runs with the pinned nightly toolchain;
@@ -17,7 +17,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # Run every gate.
 ci: ci-lint ci-test ci-docs ci-scripts ci-unsafe ci-supply ci-workflows
 
-# The `fmt` and `lint` steps of cloudbuild/ci.yaml.
+# The `fmt` and `clippy` jobs of .github/workflows/rust.yml.
 ci-lint:
     #!/usr/bin/env bash
     set -euo pipefail

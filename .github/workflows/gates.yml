@@ -1,9 +1,10 @@
 name: "CI: Gates"
 
-# The checks that are not in rust.yml: rustdoc, the default build of the kit
-# binary, the wasm build and smoke test, the fuzz smoke run, the golden vectors,
-# the unsafe policy and the writing rules. They were Cloud Build steps of
-# cloudbuild/ci.yaml. `Gates CI gate` is the one check to require.
+# The Linux gates that rust.yml, proto.yml, docs-lint.yml and actionlint.yml do
+# not run: rustdoc, the default build of the kit binary, the wasm build and
+# smoke test, the fuzz smoke run, the golden vectors, the unsafe policy, the
+# writing rules, the supply checks and the full ignored-test lane.
+# `Gates CI gate` is the one check to require next to `Rust CI gate`.
 #
 # Each tool has one exact version. Each action has a full commit SHA. Each job
 # has a time limit. The token can only read the repository.
@@ -244,12 +245,80 @@ jobs:
           exit "$failed"
 
 
+  supply:
+    name: supply
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-supply
+          protoc: "false"
+      - name: Install tools
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+      - name: Check the advisory deadline, cargo-deny and cargo-audit
+        run: |
+          status=0
+          deadline=$(grep -oP 'TODO\(\K\d{4}-\d{2}-\d{2}(?=\))' rust/deny.toml | head -n1)
+          if [ -z "$deadline" ]; then
+            echo "::error::rust/deny.toml has no TODO(YYYY-MM-DD) deadline."
+            exit 1
+          fi
+          today=$(date -u +%Y-%m-%d)
+          if [[ "$today" > "$deadline" || "$today" == "$deadline" ]]; then
+            echo "::error::The advisory ignore in rust/deny.toml expired on $deadline (today: $today)."
+            status=1
+          fi
+          cd rust
+          cargo deny --locked check || status=1
+          cargo audit --deny warnings \
+            --ignore RUSTSEC-2024-0436 \
+            --ignore RUSTSEC-2026-0370 \
+            --ignore RUSTSEC-2026-0371 \
+            --ignore RUSTSEC-2026-0372 \
+            --ignore RUSTSEC-2026-0543 || status=1
+          exit "$status"
+
+  ignored-lane:
+    name: ignored-lane
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      KIT_TEST_STRICT: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-ignored-lane
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        with:
+          tool: cargo-nextest@0.9.145
+      # The serial lane for tests that need real timers, a real ssh(1) or a
+      # large input. The profile names the tests and runs them one at a time.
+      - name: Run the ignored tests
+        working-directory: rust
+        run: >-
+          cargo nextest run --locked --workspace --all-features
+          --profile ignored-lane --no-fail-fast --run-ignored ignored-only
+
   # The one check to require. It runs when a job fails, is skipped or is
   # cancelled, and it passes only when every job succeeded.
   ci-gate:
     name: Gates CI gate
     if: always()
-    needs: [docs, cli-baseline, wasm, fuzz-smoke, golden, unsafe, writing]
+    needs: [docs, cli-baseline, wasm, fuzz-smoke, golden, unsafe, writing, supply, ignored-lane]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:

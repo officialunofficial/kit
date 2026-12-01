@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
 #
-# RUSTC_WRAPPER for the Cloud Build steps that compile Rust (cloudbuild/ci.yaml).
+# RUSTC_WRAPPER for the Cloud Build steps that compile Rust.
 # It runs sccache and keeps the diagnostics of a failed compile visible.
 #
 # Cargo's JSON renderer drops raw stdout, including the signal messages that
