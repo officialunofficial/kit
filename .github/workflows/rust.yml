@@ -178,6 +178,9 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: rust-nextest
+          rust-cache: "false"
+      - name: Build cache (kache)
+        uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029  # v1
       - name: Install cargo-nextest
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
