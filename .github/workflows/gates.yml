@@ -55,6 +55,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: gates-docs
+          protoc: "false"
       - name: Build the documentation
         working-directory: rust
         run: cargo doc --locked --workspace --all-features --no-deps
@@ -72,6 +73,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: gates-cli-baseline
+          protoc: "false"
       - name: The default kit build has no server code
         run: bash scripts/check-cli-baseline.sh
 
@@ -88,6 +90,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: gates-wasm
+          protoc: "false"
           targets: wasm32-unknown-unknown
       - name: Install tools
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
@@ -124,6 +127,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: gates-fuzz-smoke
+          protoc: "false"
       - name: Install tools
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
@@ -203,6 +207,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: gates-unsafe
+          protoc: "false"
       - name: Install tools
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
@@ -311,6 +316,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: gates-ignored-lane
+          protoc: "false"
       - name: Install cargo-nextest
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
@@ -374,6 +380,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: gates-publish-dry-run
+          protoc: "false"
       - name: Dry run of cargo publish
         run: bash scripts/check-publish.sh
 
