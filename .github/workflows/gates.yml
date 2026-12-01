@@ -90,7 +90,7 @@ jobs:
           cache-prefix: gates-wasm
           targets: wasm32-unknown-unknown
       - name: Install tools
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
           tool: wasm-bindgen-cli@0.2.129
       - name: Build kit-client and kit-wasm for wasm32
@@ -125,7 +125,7 @@ jobs:
         with:
           cache-prefix: gates-fuzz-smoke
       - name: Install tools
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
           tool: cargo-fuzz@0.13.2
       - name: Install the pinned nightly toolchain
@@ -170,7 +170,7 @@ jobs:
           cache-prefix: gates-golden
           protoc: "false"
       - name: Install tools
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
           tool: b3sum@1.8.7
       - name: Spec and constant checks
@@ -204,7 +204,7 @@ jobs:
         with:
           cache-prefix: gates-unsafe
       - name: Install tools
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
           tool: cargo-geiger@0.13.0
       - name: Check the unsafe policy
@@ -269,7 +269,7 @@ jobs:
           cache-prefix: gates-supply
           protoc: "false"
       - name: Install tools
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
           tool: cargo-deny@0.20.2,cargo-audit@0.22.2
       - name: Check the advisory deadline, cargo-deny and cargo-audit
@@ -312,7 +312,7 @@ jobs:
         with:
           cache-prefix: gates-ignored-lane
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
           tool: cargo-nextest@0.9.145
       # The serial lane for tests that need real timers, a real ssh(1) or a
