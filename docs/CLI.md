@@ -2425,7 +2425,8 @@ porcelain-completion work: `kit revert`, `kit mv`, `kit clean`, and
 kit data-loss guard &mdash; for example, `clean` and `reset --hard` refuse to delete or
 discard without an explicit `-f` &mdash; rather than adopting git's silent
 destructive default. `status`, `diff`, `show` and `log -p`/`--stat`
-detect renames by similarity, like git; merge does not apply renames yet.
+detect renames by similarity, like git, and `merge`, `cherry-pick`,
+`revert` and `rebase` follow a renamed file.
 
 Note: object garbage collection (`kit gc`) **is shipped**.
 History-rewriting commands (`commit --amend`, `reset`, `rebase`) record
