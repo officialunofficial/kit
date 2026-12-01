@@ -1,0 +1,53 @@
+name: "CI: Connect latest"
+
+# Probe the latest compatible patches of the Connect stack in a disposable
+# checkout (scripts/check-connect-latest.sh). The run starts when a manifest or
+# a lockfile changes, every Monday, and by hand. It is not a required check.
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - 'scripts/check-connect-latest.sh'
+      - '.github/workflows/connect-latest.yml'
+  schedule:
+    # A new Connect release can break a tree that did not change.
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  connect-latest:
+    name: connect-latest
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: connect-latest
+          targets: wasm32-unknown-unknown
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+        with:
+          tool: cargo-nextest@0.9.145
+      - name: Probe the latest Connect patches
+        run: bash scripts/check-connect-latest.sh
