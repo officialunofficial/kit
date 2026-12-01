@@ -21,6 +21,12 @@ inputs:
       that a privileged workflow (e.g. release.yml, which carries publish tokens
       and id-token: write) would later read. See docs/RELEASE.md.
     required: true
+  rust-cache:
+    description: >-
+      Restore and save the rust-cache cache. Set "false" for a job that uses
+      another build cache.
+    required: false
+    default: "true"
   protoc:
     description: >-
       Install protoc. Required by any job that runs kit-rpc-codegen
@@ -63,6 +69,7 @@ runs:
         repo-token: ${{ github.token }}
 
     - name: Cache cargo registry and target
+      if: ${{ inputs.rust-cache == 'true' }}
       uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
       with:
         workspaces: rust -> rust/target
