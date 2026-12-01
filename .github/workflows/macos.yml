@@ -4,12 +4,19 @@ name: "CI: macOS"
 # docs/CI.md). This leg needs a macOS runner.
 #
 # macOS runners cost ten times a Linux minute. The leg runs on pushes to
-# `main` and on demand, not on every pull request.
+# `main` when Rust code, scripts or this workflow change, and on demand. It
+# does not run on every pull request. A newer push cancels the older run, so
+# the leg tests the latest commit of `main`.
 
 on:
   push:
     branches:
       - main
+    paths:
+      - 'rust/**'
+      - 'scripts/**'
+      - '.github/actions/setup-rust/**'
+      - '.github/workflows/macos.yml'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +24,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
