@@ -138,8 +138,8 @@ Run top to bottom. Do not skip steps.
       `keyserver.ubuntu.com` so the workflow can import it before
       `git verify-tag`.
 - [ ] `SECURITY.md` disclosure contact confirmed reachable.
-- [ ] Confirm that the `kit-ci-main` build on Cloud Build and the macOS leg
-      (`macos.yml`) both succeeded on the release commit. The macOS leg runs
+- [ ] Confirm that the `CI: Rust` and `CI: Gates` workflows and the macOS leg
+      (`macos.yml`) all succeeded on the release commit. The macOS leg runs
       only on pushes to `main` and on demand
       (`gh workflow run macos.yml --ref main`). It is the only check that
       runs the native macOS Keychain backend.
@@ -799,7 +799,7 @@ Package-manager manifests must reference the GitHub Releases archive URL directl
 
 A fresh SBOM is generated at release time only (the `sbom` job in
 `release.yml`); there is **no** scheduled SBOM regeneration for `main`. The
-weekly cadence is `cargo audit` in the `kit-ci-weekly` Cloud Build run (Mondays 06:00 UTC),
+weekly cadence is `cargo audit` in the `rust-security.yml` workflow,
 which sweeps for newly published advisories against the unchanged dependency
 tree. Restoring a scheduled SBOM-drift job is an open follow-up. A CVE against
 any shipped dep is a P1: patch, test, tag a new release,
