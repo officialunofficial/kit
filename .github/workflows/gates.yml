@@ -6,6 +6,13 @@ name: "CI: Gates"
 # writing rules, the supply checks and the full ignored-test lane.
 # `Gates CI gate` is the one check to require next to `Rust CI gate`.
 #
+# A pull request runs the fast jobs. The slow jobs (fuzz-smoke, ignored-lane,
+# release-artifact and publish-dry-run) run on every push to main, by hand, and
+# on a pull request that has the label `full-ci`. A slow job that does not run
+# counts as passed in the gate job. Google guidance asks for a fast and reliable
+# presubmit and allows longer and less stable runs after the merge (see
+# docs/CI.md).
+#
 # Each tool has one exact version. Each action has a full commit SHA. Each job
 # has a time limit. The token can only read the repository.
 
@@ -16,6 +23,7 @@ on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 permissions:
@@ -104,6 +112,7 @@ jobs:
 
   fuzz-smoke:
     name: fuzz-smoke
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -288,6 +297,7 @@ jobs:
 
   ignored-lane:
     name: ignored-lane
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -313,23 +323,82 @@ jobs:
           cargo nextest run --locked --workspace --all-features
           --profile ignored-lane --no-fail-fast --run-ignored ignored-only
 
+  release-artifact:
+    name: release-artifact
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-release-artifact
+          targets: x86_64-unknown-linux-gnu
+          protoc: "false"
+      - name: Build the release binary
+        working-directory: rust
+        env:
+          RUSTFLAGS: -C codegen-units=1 -C strip=symbols
+        run: >-
+          cargo build --release --locked --target "$TARGET" -p kit-bin --bin kit
+          --message-format=json-render-diagnostics > "$RUNNER_TEMP/kit-build.jsonl"
+      - name: Check the packages of the release binary
+        run: |
+          bash scripts/check-release-artifact-features.sh \
+            "$RUNNER_TEMP/kit-build.jsonl" "rust/target/$TARGET/release/kit"
+          cp scripts/release/kit-packages.golden "$RUNNER_TEMP/golden.before"
+          bash scripts/check-release-artifact-features.sh --update-golden
+          if ! cmp -s "$RUNNER_TEMP/golden.before" scripts/release/kit-packages.golden; then
+            diff -u "$RUNNER_TEMP/golden.before" scripts/release/kit-packages.golden || true
+            echo "::error::scripts/release/kit-packages.golden is stale. Run scripts/check-release-artifact-features.sh --update-golden, review the diff and commit it. Each new name is a new dependency of the shipped CLI."
+            exit 1
+          fi
+
+  publish-dry-run:
+    name: publish-dry-run
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-publish-dry-run
+      - name: Dry run of cargo publish
+        run: bash scripts/check-publish.sh
+
   # The one check to require. It runs when a job fails, is skipped or is
   # cancelled, and it passes only when every job succeeded.
   ci-gate:
     name: Gates CI gate
     if: always()
-    needs: [docs, cli-baseline, wasm, fuzz-smoke, golden, unsafe, writing, supply, ignored-lane]
+    needs: [docs, cli-baseline, wasm, fuzz-smoke, golden, unsafe, writing, supply, ignored-lane, release-artifact, publish-dry-run]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
       - name: Verify that every job succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
+          # A slow job is skipped on a pull request without the label full-ci.
+          SLOW: fuzz-smoke ignored-lane release-artifact publish-dry-run
         run: |
           failed=0
           for job in $(jq -r 'keys[]' <<<"$NEEDS"); do
             result=$(jq -r --arg job "$job" '.[$job].result' <<<"$NEEDS")
             echo "$job: $result"
+            if [ "$result" = skipped ] && [[ " $SLOW " == *" $job "* ]]; then
+              continue
+            fi
             if [ "$result" != success ]; then
               echo "::error::The job $job did not succeed (result=$result)."
               failed=1

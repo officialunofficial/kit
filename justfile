@@ -1,16 +1,14 @@
 # Local CI parity. Each `ci-*` recipe runs commands that the GitHub workflows
-# or cloudbuild/supply.yaml run, so the recipes hold no logic of their own.
-# Change a recipe when the matching workflow job or Cloud Build step changes.
+# run, so the recipes hold no logic of their own.
+# Change a recipe when the matching workflow job changes.
 #
 # Run `just ci` for every recipe. Run one recipe to check one gate.
 #
-# Four CI parts have no recipe here:
-#   - the sccache and mold setup, which only speeds up the build;
-#   - the three-way split of the nextest run, which `ci-test` runs as one;
+# Two CI parts have no recipe here:
 #   - the fuzz smoke runs with the pinned nightly toolchain;
 #   - the commit message scan of the `writing` step, which needs `origin/main`.
-# The third-party notices, release artifact and publish dry run steps of
-# cloudbuild/supply.yaml also have no recipe.
+# The third-party notices, release artifact and publish dry run jobs also have
+# no recipe.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 

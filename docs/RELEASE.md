@@ -62,11 +62,11 @@ commit's ancestry on `origin/main`. It then publishes the following artifacts.
    `scripts/check-release-artifact-features.sh --update-golden` is run and
    the golden diff is committed with the change that brought it in.
 
-   The `release-artifact-check` step of
-   [`cloudbuild/supply.yaml`](../cloudbuild/supply.yaml)
-   runs the same build and check for `x86_64-unknown-linux-gnu` on PRs
-   to `main` (and pushes to it), and checks the golden list is current, so
-   drift shows up before a tag rather than at it.
+   The `release-artifact` job of
+   [`gates.yml`](../.github/workflows/gates.yml)
+   runs the same build and check for `x86_64-unknown-linux-gnu` on pushes
+   to `main` (and on PRs with the label `full-ci`), and checks the golden
+   list is current, so drift shows up before a tag rather than at it.
 
 2. **npm** &mdash; the `kit-wasm` package, published as
    `@officialunofficial/kit-wasm` at the version of the tag. See
@@ -339,9 +339,9 @@ others. Use it for every dry run.
 
 The script then packs each publishable crate and fails when an archive is
 larger than 5 MB. crates.io rejects an archive larger than 10 MB. The
-`publish-dry-run` step of
-[`cloudbuild/supply.yaml`](../cloudbuild/supply.yaml) runs the script on each
-pull request that changes a manifest, the lockfile or the script.
+`publish-dry-run` job of
+[`gates.yml`](../.github/workflows/gates.yml) runs the script on each push to
+`main` and on each pull request with the label `full-ci`.
 
 The dry run prints one warning for each test file and each example that a
 crate does not ship, such as the kit-core example
@@ -671,8 +671,8 @@ sha256sum -c THIRD-PARTY-NOTICES.sha256 || shasum -a 256 -c THIRD-PARTY-NOTICES.
 dependency's license isn't in `rust/about.toml`'s `accepted` list &mdash; that list
 is kept in lockstep with `rust/deny.toml`'s `[licenses] allow` list (the
 license check cargo-deny already runs on every PR in the `supply` job of
-`.github/workflows/gates.yml`). The `third-party-notices` step of
-`cloudbuild/supply.yaml` runs the same `cargo about generate` check on every
+`.github/workflows/gates.yml`). The `third-party-notices` workflow
+runs the same `cargo about generate` check on every
 PR that touches the dependency graph, so an unapproved license is caught
 before a release attempt, not during one.
 
