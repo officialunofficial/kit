@@ -1,6 +1,6 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-11-30 (Mon): main green. Dependabot PRs 333 and 334 failed dependency-version check and a kit-core size test; bundled into 335 (manifest bounds, prefix bound 8192). cargo-audit and cargo-outdated are not installed; the scheduled Rust security run passed. Commonware already at v2026.11.0. Next run: merge 335 if MERGEABLE and green apart from /gcbrun checks.",
+  "last_findings": "2026-12-01 (Tue): main green. Open PRs 335, 336, 337 pass every check that can run; blocked only on /gcbrun Cloud Build checks (kit-ci-pr, kit-connect-pr, kit-supply-pr). Commented once on each. Reran the cancelled changed-lines mutants job on 337 (timeout at about 45 min). No Monday steps today.",
   "lessons": [
     "Force-push to a PR branch is denied in this environment; use update_pull_request_branch, or open a replacement PR from a new branch.",
     "commonwarexyz/monorepo is not readable through the GitHub tools; fetch its releases page with WebFetch instead.",
