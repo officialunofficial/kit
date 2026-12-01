@@ -71,6 +71,12 @@ jobs:
         with:
           components: clippy
           cache-prefix: rust-clippy
+          rust-cache: "false"
+      - name: Build cache (kache)
+        uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029  # v1
+        with:
+          version: "2.4.0"
+          manifest-key: clippy
       - name: Clippy
         working-directory: rust
         run: |
@@ -96,6 +102,12 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: rust-msrv
+          rust-cache: "false"
+      - name: Build cache (kache)
+        uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029  # v1
+        with:
+          version: "2.4.0"
+          manifest-key: msrv
       - name: Check the declared minimum version
         working-directory: rust
         run: |
@@ -137,6 +149,12 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           cache-prefix: rust-build-and-test
+          rust-cache: "false"
+      - name: Build cache (kache)
+        uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029  # v1
+        with:
+          version: "2.4.0"
+          manifest-key: build-and-test
       - name: Doctests and feature sets of libkit
         working-directory: rust
         run: |
@@ -181,6 +199,9 @@ jobs:
           rust-cache: "false"
       - name: Build cache (kache)
         uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029  # v1
+        with:
+          version: "2.4.0"
+          manifest-key: nextest
       - name: Install cargo-nextest
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
