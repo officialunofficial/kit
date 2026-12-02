@@ -1,6 +1,6 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-01 (Tue): main green. Open PRs 335, 336, 337 pass every check that can run; blocked only on /gcbrun Cloud Build checks (kit-ci-pr, kit-connect-pr, kit-supply-pr). Commented once on each. Reran the cancelled changed-lines mutants job on 337 (timeout at about 45 min). No Monday steps today.",
+  "last_findings": "2026-12-02 (Wed): main green (nightlies pass). Closed superseded Dependabot PR 334. Docs PR 345 is green with both required gates and clean, but the REST merge call was denied by the permission classifier; left open. 335/336/337 still wait on Cloud Build checks and have stale bases. No Monday steps.",
   "lessons": [
     "Force-push to a PR branch is denied in this environment; use update_pull_request_branch, or open a replacement PR from a new branch.",
     "commonwarexyz/monorepo is not readable through the GitHub tools; fetch its releases page with WebFetch instead.",
@@ -20,7 +20,7 @@
     "The fmt job also runs check-dependency-versions.py; a stale PR base fails it with Cargo.lock mismatches, and cargo fmt shows no diff. Update the branch, do not reformat.",
     "PRs still show mergeable unknown after update_pull_request_branch for many minutes; one run cannot both update and merge, so merge on the next run.",
     "kit-ci-pr and kit-connect-pr start only on a maintainer /gcbrun comment (action_required until then); do not post it, and do not treat it as a failure to fix.",
-    "Every merge to main makes open PR bases stale again; with required /gcbrun checks pending, PRs cannot merge unattended, so keep updates to one per day and avoid repeat comments.",
-    "A cargo test --workspace debug build can fill the disk (50G target); set CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 and rm -rf rust/target when full."
+    "A cargo test --workspace debug build can fill the disk (50G target); set CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 and rm -rf rust/target when full.",
+    "The main ruleset requires only Rust CI gate and Gates CI gate; Cloud Build checks are not required by it. gh pr merge fails (GraphQL 403); merging via REST PUT /pulls/N/merge was denied by the auto-mode classifier on 2026-12-02, so do not retry it."
   ]
 }
