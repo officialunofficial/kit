@@ -11,21 +11,21 @@ Build trigger or image remains.
 
 ## Fast and slow jobs
 
-A pull request runs the fast jobs. The slow jobs run on every push to `main`,
-by hand, and on a pull request with the label `full-ci`. A slow job that does
+A pull request runs the fast jobs. The slow jobs run by hand before a release,
+and on a pull request with the label `full-ci`. They never run on a push. A slow job that does
 not run counts as passed in `Gates CI gate`.
 
 | Kind | Jobs | When |
 |---|---|---|
 | Fast | `fmt`, `clippy`, `msrv`, `build and test`, `nextest` (`rust.yml`); `docs`, `cli-baseline`, `wasm`, `golden`, `unsafe`, `writing`, `supply` (`gates.yml`) | Every pull request and every push to `main`. |
-| Slow | `fuzz-smoke`, `ignored-lane`, `release-artifact`, `publish-dry-run` (`gates.yml`) | Every push to `main`, by hand, and a pull request with `full-ci`. |
+| Slow | `fuzz-smoke`, `ignored-lane`, `release-artifact`, `publish-dry-run` (`gates.yml`) | By hand (`gh workflow run gates.yml --ref main`) and a pull request with `full-ci`. |
 
 Put the label `full-ci` on a pull request that changes tests that need real
 timers or `ssh`, the fuzz targets, a manifest or the release scripts. Put it
 on the release pull request too.
 
-A red slow job on `main` is a broken build. Fix it at once, or revert the
-change that broke it.
+Before a release, start the slow jobs and the macOS leg by hand on the release
+commit. A red slow job blocks the release.
 
 ## Why this split
 

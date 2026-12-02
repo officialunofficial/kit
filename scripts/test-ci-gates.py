@@ -92,7 +92,7 @@ class Gates(unittest.TestCase):
                     self.assertTrue(use.startswith("./") or re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", use), use)
                 if name in SLOW:
                     self.assertIn("full-ci", body)
-                    self.assertIn("github.event_name != 'pull_request'", body)
+                    self.assertIn("github.event_name == 'workflow_dispatch'", body)
                 elif name != "ci-gate":
                     self.assertNotIn("full-ci", body)
         text = strip_comments(GATES.read_text())
