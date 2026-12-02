@@ -139,8 +139,8 @@ Run top to bottom. Do not skip steps.
       `git verify-tag`.
 - [ ] `SECURITY.md` disclosure contact confirmed reachable.
 - [ ] Confirm that the `CI: Rust` and `CI: Gates` workflows and the macOS leg
-      (`macos.yml`) all succeeded on the release commit. The macOS leg runs
-      only on pushes to `main` and on demand
+      (`macos.yml`) all succeeded on the release commit. Start the macOS leg
+      by hand on the release commit
       (`gh workflow run macos.yml --ref main`). It is the only check that
       runs the native macOS Keychain backend.
 

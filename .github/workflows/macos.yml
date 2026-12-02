@@ -3,20 +3,11 @@ name: "CI: macOS"
 # The macOS test leg. The Linux gates are in rust.yml and gates.yml (see
 # docs/CI.md). This leg needs a macOS runner.
 #
-# macOS runners cost ten times a Linux minute. The leg runs on pushes to
-# `main` when Rust code, scripts or this workflow change, and on demand. It
-# does not run on every pull request. A newer push cancels the older run, so
-# the leg tests the latest commit of `main`.
+# macOS runners cost ten times a Linux minute. The leg runs by hand only.
+# A maintainer starts it before a release (`gh workflow run macos.yml --ref
+# main`, see docs/RELEASE.md). It never runs on a pull request or a push.
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'rust/**'
-      - 'scripts/**'
-      - '.github/actions/setup-rust/**'
-      - '.github/workflows/macos.yml'
   workflow_dispatch:
 
 permissions:
