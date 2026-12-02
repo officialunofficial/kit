@@ -64,8 +64,8 @@ commit's ancestry on `origin/main`. It then publishes the following artifacts.
 
    The `release-artifact` job of
    [`gates.yml`](../.github/workflows/gates.yml)
-   runs the same build and check for `x86_64-unknown-linux-gnu` on pushes
-   to `main` (and on PRs with the label `full-ci`), and checks the golden
+   runs the same build and check for `x86_64-unknown-linux-gnu` when you
+   start `gates.yml` by hand (and on PRs with the label `full-ci`), and checks the golden
    list is current, so drift shows up before a tag rather than at it.
 
 2. **npm** &mdash; the `kit-wasm` package, published as
@@ -138,6 +138,8 @@ Run top to bottom. Do not skip steps.
       `keyserver.ubuntu.com` so the workflow can import it before
       `git verify-tag`.
 - [ ] `SECURITY.md` disclosure contact confirmed reachable.
+- [ ] Start `gates.yml` by hand on the release commit so the slow jobs run
+      (`gh workflow run gates.yml --ref main`).
 - [ ] Confirm that the `CI: Rust` and `CI: Gates` workflows and the macOS leg
       (`macos.yml`) all succeeded on the release commit. Start the macOS leg
       by hand on the release commit
@@ -340,8 +342,8 @@ others. Use it for every dry run.
 The script then packs each publishable crate and fails when an archive is
 larger than 5 MB. crates.io rejects an archive larger than 10 MB. The
 `publish-dry-run` job of
-[`gates.yml`](../.github/workflows/gates.yml) runs the script on each push to
-`main` and on each pull request with the label `full-ci`.
+[`gates.yml`](../.github/workflows/gates.yml) runs the script when you start
+`gates.yml` by hand and on each pull request with the label `full-ci`.
 
 The dry run prints one warning for each test file and each example that a
 crate does not ship, such as the kit-core example

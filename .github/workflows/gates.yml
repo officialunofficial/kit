@@ -7,11 +7,10 @@ name: "CI: Gates"
 # `Gates CI gate` is the one check to require next to `Rust CI gate`.
 #
 # A pull request runs the fast jobs. The slow jobs (fuzz-smoke, ignored-lane,
-# release-artifact and publish-dry-run) run on every push to main, by hand, and
-# on a pull request that has the label `full-ci`. A slow job that does not run
-# counts as passed in the gate job. Google guidance asks for a fast and reliable
-# presubmit and allows longer and less stable runs after the merge (see
-# docs/CI.md).
+# release-artifact and publish-dry-run) run by hand before a release, and
+# on a pull request that has the label `full-ci`. They do not run on a push to
+# main. A slow job that does not run counts as passed in the gate job. Start
+# them with `gh workflow run gates.yml --ref main` (see docs/CI.md).
 #
 # Each tool has one exact version. Each action has a full commit SHA. Each job
 # has a time limit. The token can only read the repository.
@@ -115,7 +114,7 @@ jobs:
 
   fuzz-smoke:
     name: fuzz-smoke
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -302,7 +301,7 @@ jobs:
 
   ignored-lane:
     name: ignored-lane
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -331,7 +330,7 @@ jobs:
 
   release-artifact:
     name: release-artifact
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -368,7 +367,7 @@ jobs:
 
   publish-dry-run:
     name: publish-dry-run
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -396,7 +395,7 @@ jobs:
       - name: Verify that every job succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
-          # A slow job is skipped on a pull request without the label full-ci.
+          # A slow job is skipped unless the run is manual or the pull request has the label full-ci.
           SLOW: fuzz-smoke ignored-lane release-artifact publish-dry-run
         run: |
           failed=0
