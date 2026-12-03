@@ -1,16 +1,13 @@
 name: "CI: macOS"
 
-# The macOS test leg. Cloud Build runs Linux containers only, so this leg
-# stays on GitHub Actions. Every other gate runs on Cloud Build (see
-# cloudbuild/README.md).
+# The macOS test leg. The Linux gates are in rust.yml and gates.yml (see
+# docs/CI.md). This leg needs a macOS runner.
 #
-# macOS runners cost ten times a Linux minute. The leg runs on pushes to
-# `main` and on demand, not on every pull request.
+# macOS runners cost ten times a Linux minute. The leg runs by hand only.
+# A maintainer starts it before a release (`gh workflow run macos.yml --ref
+# main`, see docs/RELEASE.md). It never runs on a pull request or a push.
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -18,7 +15,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -36,7 +33,7 @@ jobs:
         with:
           cache-prefix: rust-test-macos
           protoc: "false"
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f  # v2
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:
           tool: cargo-nextest
       # Tests that need `git` or a real key store fail loudly instead of
