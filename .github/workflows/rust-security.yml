@@ -2,7 +2,7 @@ name: "Security: Rust"
 
 # The weekly advisory sweep. A new advisory can match a dependency tree that
 # did not change, so no push or pull request starts this check by itself.
-# The commands are the ones of the `supply` step in cloudbuild/ci.yaml.
+# The commands are the ones of the `supply` job of gates.yml.
 # The --ignore list below equals the ignore list of rust/deny.toml.
 
 on:
@@ -33,7 +33,7 @@ jobs:
           cache-prefix: rust-security
           protoc: "false"
 
-      # The versions equal the versions in cloudbuild/Dockerfile.ci.
+      # The versions equal the versions in gates.yml.
       - name: Install cargo-audit and cargo-deny
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
         with:

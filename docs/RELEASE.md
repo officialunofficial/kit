@@ -62,11 +62,11 @@ commit's ancestry on `origin/main`. It then publishes the following artifacts.
    `scripts/check-release-artifact-features.sh --update-golden` is run and
    the golden diff is committed with the change that brought it in.
 
-   The `release-artifact-check` step of
-   [`cloudbuild/supply.yaml`](../cloudbuild/supply.yaml)
-   runs the same build and check for `x86_64-unknown-linux-gnu` on PRs
-   to `main` (and pushes to it), and checks the golden list is current, so
-   drift shows up before a tag rather than at it.
+   The `release-artifact` job of
+   [`gates.yml`](../.github/workflows/gates.yml)
+   runs the same build and check for `x86_64-unknown-linux-gnu` when you
+   start `gates.yml` by hand (and on PRs with the label `full-ci`), and checks the golden
+   list is current, so drift shows up before a tag rather than at it.
 
 2. **npm** &mdash; the `kit-wasm` package, published as
    `@officialunofficial/kit-wasm` at the version of the tag. See
@@ -138,9 +138,11 @@ Run top to bottom. Do not skip steps.
       `keyserver.ubuntu.com` so the workflow can import it before
       `git verify-tag`.
 - [ ] `SECURITY.md` disclosure contact confirmed reachable.
-- [ ] Confirm that the `kit-ci-main` build on Cloud Build and the macOS leg
-      (`macos.yml`) both succeeded on the release commit. The macOS leg runs
-      only on pushes to `main` and on demand
+- [ ] Start `gates.yml` by hand on the release commit so the slow jobs run
+      (`gh workflow run gates.yml --ref main`).
+- [ ] Confirm that the `CI: Rust` and `CI: Gates` workflows and the macOS leg
+      (`macos.yml`) all succeeded on the release commit. Start the macOS leg
+      by hand on the release commit
       (`gh workflow run macos.yml --ref main`). It is the only check that
       runs the native macOS Keychain backend.
 
@@ -339,9 +341,9 @@ others. Use it for every dry run.
 
 The script then packs each publishable crate and fails when an archive is
 larger than 5 MB. crates.io rejects an archive larger than 10 MB. The
-`publish-dry-run` step of
-[`cloudbuild/supply.yaml`](../cloudbuild/supply.yaml) runs the script on each
-pull request that changes a manifest, the lockfile or the script.
+`publish-dry-run` job of
+[`gates.yml`](../.github/workflows/gates.yml) runs the script when you start
+`gates.yml` by hand and on each pull request with the label `full-ci`.
 
 The dry run prints one warning for each test file and each example that a
 crate does not ship, such as the kit-core example
@@ -670,9 +672,9 @@ sha256sum -c THIRD-PARTY-NOTICES.sha256 || shasum -a 256 -c THIRD-PARTY-NOTICES.
 `cargo about generate` fails the `third-party-notices` job outright if any
 dependency's license isn't in `rust/about.toml`'s `accepted` list &mdash; that list
 is kept in lockstep with `rust/deny.toml`'s `[licenses] allow` list (the
-license check cargo-deny already runs on every PR in the `supply` step of
-`cloudbuild/ci.yaml`). The `third-party-notices` step of
-`cloudbuild/supply.yaml` runs the same `cargo about generate` check on every
+license check cargo-deny already runs on every PR in the `supply` job of
+`.github/workflows/gates.yml`). The `third-party-notices` workflow
+runs the same `cargo about generate` check on every
 PR that touches the dependency graph, so an unapproved license is caught
 before a release attempt, not during one.
 
@@ -799,7 +801,7 @@ Package-manager manifests must reference the GitHub Releases archive URL directl
 
 A fresh SBOM is generated at release time only (the `sbom` job in
 `release.yml`); there is **no** scheduled SBOM regeneration for `main`. The
-weekly cadence is `cargo audit` in the `kit-ci-weekly` Cloud Build run (Mondays 06:00 UTC),
+weekly cadence is `cargo audit` in the `rust-security.yml` workflow,
 which sweeps for newly published advisories against the unchanged dependency
 tree. Restoring a scheduled SBOM-drift job is an open follow-up. A CVE against
 any shipped dep is a P1: patch, test, tag a new release,

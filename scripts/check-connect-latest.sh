@@ -45,6 +45,6 @@ crates=(-p kit-rpc -p kit-rpc-codegen -p kit-transport-connect -p kit-client)
 features='kit-rpc/transport,kit-rpc/transport-messages'
 "${cargo_cmd[@]}" build --locked "${crates[@]}" --features "$features"
 "${cargo_cmd[@]}" nextest run --locked "${crates[@]}" --features "$features" -j 3
-# Mirror both kit-client wasm builds in cloudbuild/ci.yaml.
+# Mirror both kit-client wasm builds in the wasm job of .github/workflows/gates.yml.
 "${cargo_cmd[@]}" build --locked -p kit-client --target wasm32-unknown-unknown
 "${cargo_cmd[@]}" build --locked -p kit-client --no-default-features --target wasm32-unknown-unknown
