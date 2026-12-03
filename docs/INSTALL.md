@@ -199,8 +199,8 @@ kit 0.12.0
 
 The exact format `kit <X.Y.Z>\n` (no extra whitespace, no banner) is
 contract-tested in
-[`cloudbuild/ci.yaml`](../cloudbuild/ci.yaml) in the
-`version` step &mdash; if you ever see anything else, the binary
+[`rust.yml`](../.github/workflows/rust.yml) in the
+`Version contract` step &mdash; if you ever see anything else, the binary
 on your `PATH` is not a release build of this repo.
 
 Run `kit --help` to enumerate subcommands, then jump into the

@@ -1,0 +1,413 @@
+name: "CI: Gates"
+
+# The Linux gates that rust.yml, proto.yml, docs-lint.yml and actionlint.yml do
+# not run: rustdoc, the default build of the kit binary, the wasm build and
+# smoke test, the fuzz smoke run, the golden vectors, the unsafe policy, the
+# writing rules, the supply checks and the full ignored-test lane.
+# `Gates CI gate` is the one check to require next to `Rust CI gate`.
+#
+# A pull request runs the fast jobs. The slow jobs (fuzz-smoke, ignored-lane,
+# release-artifact and publish-dry-run) run by hand before a release, and
+# on a pull request that has the label `full-ci`. They do not run on a push to
+# main. A slow job that does not run counts as passed in the gate job. Start
+# them with `gh workflow run gates.yml --ref main` (see docs/CI.md).
+#
+# Each tool has one exact version. Each action has a full commit SHA. Each job
+# has a time limit. The token can only read the repository.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run for each pull request. A newer push cancels the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: short
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  docs:
+    name: docs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-docs
+          protoc: "false"
+      - name: Build the documentation
+        working-directory: rust
+        run: cargo doc --locked --workspace --all-features --no-deps
+
+  cli-baseline:
+    name: cli-baseline
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-cli-baseline
+          protoc: "false"
+      - name: The default kit build has no server code
+        run: bash scripts/check-cli-baseline.sh
+
+  wasm:
+    name: wasm
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-wasm
+          protoc: "false"
+          targets: wasm32-unknown-unknown
+      - name: Install tools
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
+        with:
+          tool: wasm-bindgen-cli@0.2.129
+      - name: Build kit-client and kit-wasm for wasm32
+        working-directory: rust
+        run: |
+          failed=0
+          cargo build --locked -p kit-client --target wasm32-unknown-unknown || failed=1
+          cargo build --locked -p kit-client --no-default-features --target wasm32-unknown-unknown || failed=1
+          cargo build --locked -p kit-wasm --release --target wasm32-unknown-unknown || failed=1
+          exit "$failed"
+      - name: Run the smoke test of the generated bindings
+        run: bash scripts/wasm-smoke.sh
+      - name: Build the npm package
+        run: |
+          pkg=$(mktemp -d)
+          bash scripts/wasm-package.sh "$pkg/kit-wasm"
+          cd "$pkg/kit-wasm"
+          npm pack --dry-run
+
+  fuzz-smoke:
+    name: fuzz-smoke
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-fuzz-smoke
+          protoc: "false"
+      - name: Install tools
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
+        with:
+          tool: cargo-fuzz@0.13.2
+      - name: Install the pinned nightly toolchain
+        run: rustup toolchain install nightly-2026-10-01 --profile minimal
+      - name: Run the fuzz bodies as tests
+        working-directory: rust
+        run: |
+          failed=0
+          cargo test --locked -p kit-fuzz --no-fail-fast || failed=1
+          cargo check --locked -p kit-fuzz --features libfuzzer --bins || failed=1
+          exit "$failed"
+      - name: Build every libFuzzer target and run each for 5 seconds
+        working-directory: rust/fuzz
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_TARGET_DIR: ${{ runner.temp }}/target-fuzz
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo +nightly-2026-10-01 fuzz build --target "$host" --features libfuzzer
+          failed=0
+          for path in fuzz_targets/*.rs; do
+            target=$(basename "$path" .rs)
+            echo "fuzz target: $target"
+            mkdir -p "corpus/$target" "artifacts/$target"
+            "$CARGO_TARGET_DIR/$host/release/$target" \
+              "-artifact_prefix=artifacts/$target/" -max_total_time=5 "corpus/$target" || failed=1
+          done
+          exit "$failed"
+
+  golden:
+    name: golden
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-golden
+          protoc: "false"
+      - name: Install tools
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
+        with:
+          tool: b3sum@1.8.7
+      - name: Spec and constant checks
+        run: |
+          failed=0
+          bash scripts/check-spec-status.sh || failed=1
+          python3 -I -B scripts/check-spec-magics.py || failed=1
+          bash scripts/check-crypto-stack-version.sh || failed=1
+          python3 -I -B scripts/check-dependency-versions.py || failed=1
+          bash scripts/test-check-dependency-versions.sh || failed=1
+          python3 -I -B scripts/check-format-constants.py || failed=1
+          bash scripts/test-check-format-constants.sh || failed=1
+          exit "$failed"
+      - name: Independent reference check of the golden vectors
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ref-venv"
+          "$RUNNER_TEMP/ref-venv/bin/pip" install --require-virtualenv -r scripts/golden/requirements.txt
+          PYTHON="$RUNNER_TEMP/ref-venv/bin/python" bash scripts/check-golden.sh
+
+  unsafe:
+    name: unsafe
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-unsafe
+          protoc: "false"
+      - name: Install tools
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
+        with:
+          tool: cargo-geiger@0.13.0
+      - name: Check the unsafe policy
+        run: |
+          failed=0
+          bash scripts/check-unsafe-safety.sh || failed=1
+          bash scripts/check-unsafe-policy.sh || failed=1
+          bash scripts/check-geiger-baseline.sh || failed=1
+          exit "$failed"
+
+  writing:
+    name: writing
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-writing
+          protoc: "false"
+      - name: Check the writing rules and their tests
+        run: |
+          failed=0
+          bash scripts/check-writing.sh || failed=1
+          bash scripts/test-check-writing.sh || failed=1
+          bash scripts/test-check-commit-messages.sh || failed=1
+          bash scripts/check-doc-paths.sh || failed=1
+          bash scripts/test-check-doc-paths.sh || failed=1
+          bash scripts/test-install.sh || failed=1
+          exit "$failed"
+      - name: Check the new commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          failed=0
+          bash scripts/check-writing.sh --commits "$base..$HEAD_SHA" || failed=1
+          python3 -I -B scripts/check-commit-messages.py "$base..$HEAD_SHA" || failed=1
+          exit "$failed"
+
+
+  supply:
+    name: supply
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-supply
+          protoc: "false"
+      - name: Install tools
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+      - name: Check the advisory deadline, cargo-deny and cargo-audit
+        run: |
+          status=0
+          deadline=$(grep -oP 'TODO\(\K\d{4}-\d{2}-\d{2}(?=\))' rust/deny.toml | head -n1)
+          if [ -z "$deadline" ]; then
+            echo "::error::rust/deny.toml has no TODO(YYYY-MM-DD) deadline."
+            exit 1
+          fi
+          today=$(date -u +%Y-%m-%d)
+          if [[ "$today" > "$deadline" || "$today" == "$deadline" ]]; then
+            echo "::error::The advisory ignore in rust/deny.toml expired on $deadline (today: $today)."
+            status=1
+          fi
+          cd rust
+          cargo deny --locked check || status=1
+          cargo audit --deny warnings \
+            --ignore RUSTSEC-2024-0436 \
+            --ignore RUSTSEC-2026-0370 \
+            --ignore RUSTSEC-2026-0371 \
+            --ignore RUSTSEC-2026-0372 \
+            --ignore RUSTSEC-2026-0543 || status=1
+          exit "$status"
+
+  ignored-lane:
+    name: ignored-lane
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      KIT_TEST_STRICT: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-ignored-lane
+          protoc: "false"
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
+        with:
+          tool: cargo-nextest@0.9.145
+      # The serial lane for tests that need real timers, a real ssh(1) or a
+      # large input. The profile names the tests and runs them one at a time.
+      - name: Run the ignored tests
+        working-directory: rust
+        run: >-
+          cargo nextest run --locked --workspace --all-features
+          --profile ignored-lane --no-fail-fast --run-ignored ignored-only
+
+  release-artifact:
+    name: release-artifact
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-release-artifact
+          targets: x86_64-unknown-linux-gnu
+          protoc: "false"
+      - name: Build the release binary
+        working-directory: rust
+        env:
+          RUSTFLAGS: -C codegen-units=1 -C strip=symbols
+        run: >-
+          cargo build --release --locked --target "$TARGET" -p kit-bin --bin kit
+          --message-format=json-render-diagnostics > "$RUNNER_TEMP/kit-build.jsonl"
+      - name: Check the packages of the release binary
+        run: |
+          bash scripts/check-release-artifact-features.sh \
+            "$RUNNER_TEMP/kit-build.jsonl" "rust/target/$TARGET/release/kit"
+          cp scripts/release/kit-packages.golden "$RUNNER_TEMP/golden.before"
+          bash scripts/check-release-artifact-features.sh --update-golden
+          if ! cmp -s "$RUNNER_TEMP/golden.before" scripts/release/kit-packages.golden; then
+            diff -u "$RUNNER_TEMP/golden.before" scripts/release/kit-packages.golden || true
+            echo "::error::scripts/release/kit-packages.golden is stale. Run scripts/check-release-artifact-features.sh --update-golden, review the diff and commit it. Each new name is a new dependency of the shipped CLI."
+            exit 1
+          fi
+
+  publish-dry-run:
+    name: publish-dry-run
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust and cache
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: gates-publish-dry-run
+          protoc: "false"
+      - name: Dry run of cargo publish
+        run: bash scripts/check-publish.sh
+
+  # The one check to require. It runs when a job fails, is skipped or is
+  # cancelled, and it passes only when every job succeeded.
+  ci-gate:
+    name: Gates CI gate
+    if: always()
+    needs: [docs, cli-baseline, wasm, fuzz-smoke, golden, unsafe, writing, supply, ignored-lane, release-artifact, publish-dry-run]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Verify that every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          # A slow job is skipped unless the run is manual or the pull request has the label full-ci.
+          SLOW: fuzz-smoke ignored-lane release-artifact publish-dry-run
+        run: |
+          failed=0
+          for job in $(jq -r 'keys[]' <<<"$NEEDS"); do
+            result=$(jq -r --arg job "$job" '.[$job].result' <<<"$NEEDS")
+            echo "$job: $result"
+            if [ "$result" = skipped ] && [[ " $SLOW " == *" $job "* ]]; then
+              continue
+            fi
+            if [ "$result" != success ]; then
+              echo "::error::The job $job did not succeed (result=$result)."
+              failed=1
+            fi
+          done
+          exit "$failed"
