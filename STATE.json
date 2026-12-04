@@ -1,6 +1,6 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-03 (Thu): main green (nightlies pass). PR 345 still green and clean; merge not retried (denied 12-02). Called update-branch on 335/336/337 (stale bases, missing Gates gate, 337 mutants cancelled); judge reruns next run. No Monday steps.",
+  "last_findings": "2026-12-04 (Fri): main green, no open PRs. Nothing to do. No Monday steps.",
   "lessons": [
     "Force-push to a PR branch is denied in this environment; use update_pull_request_branch, or open a replacement PR from a new branch.",
     "commonwarexyz/monorepo is not readable through the GitHub tools; fetch its releases page with WebFetch instead.",
