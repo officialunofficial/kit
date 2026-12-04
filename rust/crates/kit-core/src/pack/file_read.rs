@@ -378,6 +378,30 @@ impl PackReader {
         )
     }
 
+    /// [`Self::read_verified`] that also lists every entry: its id in
+    /// [`UnpackReport::stored`], and each delta's target and base in
+    /// [`UnpackReport::deltas`], in pack order. The lists take memory in
+    /// proportion to the pack's entries.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_verified`].
+    pub fn read_verified_listing(
+        pack: &VerifiedPack,
+        store: &ObjectStore,
+    ) -> Result<UnpackReport, PackError> {
+        decode_file(
+            pack,
+            store,
+            (WindowShape::DEFAULT, true),
+            None,
+            None,
+            None,
+            #[cfg(test)]
+            None,
+        )
+    }
+
     /// Decode a verified wire pack into private staging. Earlier objects
     /// in this pack and in the pending publication windows (the open one and any
     /// still sealing) can be bases. What the pack decodes counts against
@@ -396,7 +420,7 @@ impl PackReader {
         decode_file(
             pack,
             store,
-            WindowShape::DEFAULT,
+            (WindowShape::DEFAULT, false),
             None,
             Some((pending, spool)),
             Some(fetch),
@@ -416,7 +440,7 @@ pub(super) fn read_file(
     decode_file(
         pack,
         store,
-        shape,
+        (shape, false),
         owned_bytes,
         None,
         None,
@@ -427,11 +451,12 @@ pub(super) fn read_file(
 
 /// Read `pack` window by window. With a `fetch` budget, the pack's decoded
 /// cap is what the fetch has left, and what the pack decodes, a failed pack
-/// included, comes off it.
+/// included, comes off it. `list` fills the entry lists of the report (see
+/// [`PackReader::read_verified_listing`]).
 pub(super) fn decode_file(
     pack: &VerifiedPack,
     store: &ObjectStore,
-    shape: WindowShape,
+    (shape, list): (WindowShape, bool),
     owned_bytes: Option<&AtomicU64>,
     staging: Option<(&[&ObjectSpool], &ObjectSpool)>,
     mut fetch: Option<&mut FetchDecodeBudget>,
@@ -456,7 +481,7 @@ pub(super) fn decode_file(
     let result = decode_windows(
         pack,
         store,
-        (version, count, shape),
+        (version, count, shape, list),
         staging,
         &budget,
         #[cfg(test)]
@@ -471,7 +496,7 @@ pub(super) fn decode_file(
 fn decode_windows(
     pack: &VerifiedPack,
     store: &ObjectStore,
-    (version, count, shape): (u32, u32, WindowShape),
+    (version, count, shape, list): (u32, u32, WindowShape, bool),
     staging: Option<(&[&ObjectSpool], &ObjectSpool)>,
     budget: &ResidentBudget<'_>,
     #[cfg(test)] mut boundary: Option<BoundaryHook<'_>>,
@@ -542,7 +567,7 @@ fn decode_windows(
                 budget,
                 &mut bases,
                 sink,
-                false,
+                list,
             )?;
         }
         #[cfg(test)]

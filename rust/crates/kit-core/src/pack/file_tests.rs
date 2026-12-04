@@ -906,7 +906,7 @@ fn each_window_that_reads_a_stored_base_counts_the_read_toward_the_fetch_budget(
         decode_file(
             &file,
             &store,
-            one_delta_a_window,
+            (one_delta_a_window, false),
             None,
             None,
             Some(&mut fetch),
@@ -1238,4 +1238,53 @@ fn a_spool_that_failed_to_write_keeps_nothing_to_continue() {
     assert!(s.failed().is_some());
     assert_eq!(s.retained(), 0);
     assert!(matches!(s.resume(len, 100), Err(PackError::Io(_))));
+}
+
+/// A listing read stores what a plain read stores, and lists every entry's id
+/// in pack order and each delta's target and base, as the slice reader lists
+/// them: an in-pack base, a stored base and a repeated entry included.
+#[test]
+fn a_listing_read_lists_each_entry_and_each_delta_base_in_pack_order() {
+    let (_d, store) = fresh_store();
+    let (stored_id, stored) = blob(&blob_data(3, 4096, false));
+    store.write(&stored).unwrap();
+    let (in_pack_id, in_pack) = blob(&blob_data(4, 4096, false));
+    let (_, from_stored) = blob(&blob_data(3, 4000, false));
+    let (_, from_in_pack) = blob(&blob_data(4, 4000, false));
+    let mut w = PackWriter::new();
+    w.push_raw(in_pack_id, &in_pack).unwrap();
+    w.push_delta(&stored_id, &delta::encode(&stored, &from_stored).unwrap())
+        .unwrap();
+    w.push_delta(
+        &in_pack_id,
+        &delta::encode(&in_pack, &from_in_pack).unwrap(),
+    )
+    .unwrap();
+    w.push_raw(in_pack_id, &in_pack).unwrap();
+    let pack = w.finish().unwrap();
+
+    let dir = TempDir::new().unwrap();
+    let listed = PackReader::read_verified_listing(&verified(&pack, dir.path()), &store).unwrap();
+    let (_d2, slice_store) = fresh_store();
+    slice_store.write(&stored).unwrap();
+    let sliced = PackReader::read(&pack, &slice_store).unwrap();
+
+    assert_eq!(listed.stored, sliced.stored);
+    assert_eq!(listed.deltas, sliced.deltas);
+    assert_eq!(listed.stored.len(), 4);
+    assert_eq!(
+        listed.deltas,
+        vec![
+            (listed.stored[1], stored_id),
+            (listed.stored[2], in_pack_id)
+        ]
+    );
+    for id in &listed.stored {
+        assert!(store.contains(id));
+    }
+    // A plain file read lists nothing.
+    let (_d3, plain_store) = fresh_store();
+    plain_store.write(&stored).unwrap();
+    let plain = PackReader::read_verified(&verified(&pack, dir.path()), &plain_store).unwrap();
+    assert!(plain.stored.is_empty() && plain.deltas.is_empty());
 }

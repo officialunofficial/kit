@@ -7,6 +7,10 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `kit remote compact [<name>] [<branch>...]` merges the packs of each branch's pack chain on a remote into as few packs as the remote's limits allow, and replaces the chain with one node that lists them (SPEC-TRANSPORT §7.4). A clone then downloads a few packs instead of one per push, and a branch past 4,096 packs re-baselines again. The merged packs hold exactly the objects they replace, keep small edits as deltas, and leave every head where it was. A push that lands during the merge makes it read the chain again. A clone that is behind downloads the merged packs once. Nothing runs the step on its own.
+
 ## [0.12.0] - 2026-11-29
 
 ### Added
