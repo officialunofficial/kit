@@ -113,7 +113,9 @@ Run top to bottom. Do not skip steps.
       `kit version` output, and the pinned `kit self update` example),
       `docs/LIBKIT.md` (the two `libkit` dependency snippets), the `"=X.Y.Z"`
       example in `CONTRIBUTING.md`, and the `vX.Y.Z` examples in `install.sh`
-      usage text.
+      usage text. `python3 -I -B scripts/check-doc-release-refs.py` fails
+      until each one names the new version. Name a release by its tag in the
+      docs, never by a commit hash.
 - [ ] [Signing and verification](#signing-and-verification) and
       [Reproducibility](#reproducibility) still accurate for this release.
 - [ ] `bash scripts/wasm-package.sh <empty dir>` builds the npm package, and
