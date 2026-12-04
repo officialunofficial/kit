@@ -94,7 +94,7 @@ p256 = { version = "0.14.0", optional = true, default-features = false, features
 # emits a sha256 digest alongside blake3 (SPEC-ATTESTATIONS §4.2) so
 # cosign / `gh attestation verify` / the SLSA verifier can read it,
 # regardless of which signing algorithms are compiled in.
-sha2 = { version = "0.11.2", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
 # Keccak-256 (the ORIGINAL Keccak, `0x01` padding) for the `grants`
 # feature's address derivation and EIP-191 digests (SPEC-WRITE-GRANTS
 # §4, §4.1). Same `digest 0.11` line as `sha2`; its only other

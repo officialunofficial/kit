@@ -152,7 +152,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 # crate's Cargo.toml and SPEC-TRANSPORT-CONNECT.md §7.3) — the two
 # transports are independent and don't need to agree.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "blocking", "json"] }
-sha2 = "0.11.2"
+sha2 = "0.11.3"
 # `kit grant`/`epoch`/`visibility` (grants/): base64url and hex for imported
 # wallet and WebAuthn signatures, and secp256k1 point decompression to derive
 # the 0x owner address of a keystore key. All three are already in the graph
