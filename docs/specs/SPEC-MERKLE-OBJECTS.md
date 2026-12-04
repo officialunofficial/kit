@@ -29,11 +29,13 @@ declare it is rejected. See §7.
 ## 1. Primitive
 
 The Merkle primitive is a **stateless Binary Merkle Tree** built with the
-canonical `BLAKE3` hasher, identical in construction to
-`commonware_storage::bmt` (the Commonware house primitive; kit vendors
-the identical construction over the `blake3` crate so object identity has
-no `std`/`zstd` dependency and compiles to `wasm32` &mdash; a native test
-cross-verifies the two roots byte-for-byte).
+canonical `BLAKE3` hasher, defined completely in §1.1.
+
+> **Implementation note.** The construction is the same as the binary
+> Merkle tree of `commonware-storage`. kit computes it itself over the
+> `blake3` crate, so object identity has no `std` or `zstd` dependency and
+> compiles to `wasm32`. A native test compares the two roots and proof
+> bytes.
 
 BMT is chosen over the MMR family because an object's child set is **fixed
 and known up front**, so the append-only / range-proof properties of an
@@ -53,7 +55,7 @@ Given an ordered list of **leaf digests** `L[0..N]`:
    tree can never collide with a length-`N+1` tree whose last leaf was
    duplicated).
 
-All integers are big-endian, matching commonware.
+All integers in §1 are big-endian.
 
 ### 1.2 Streaming fold (informative)
 
@@ -338,24 +340,22 @@ proof, an off-by-one `leaf_count`, an inner-root-vs-id confusion (§5.4),
 a trailing byte after the encoded proof, and a multi-leaf proof whose
 positions are not ascending.
 
-### 5.7 Compatibility with commonware
+### 5.7 Generic binary Merkle tree verifiers
 
-This wire format and sibling-selection algorithm are, deliberately,
-byte-identical to the upstream Binary Merkle Tree proof construction that
-kit's BMT primitive already mirrors for root computation (§1), at the
-release train kit currently cross-verifies against (pinned in
-`rust/Cargo.toml`'s workspace dependencies). A verifier already built
-against that upstream construction can decode a kit proof with its own
-type directly and run its own verification unmodified — but that
-verification checks against the **bare folded value**, not the object
-id; a caller in that position MUST still apply this section's
-`domain_digest(TYPE_DOMAIN, folded)` wrap (§5.4) before comparing to an
-id, exactly as a kit-native verifier does. A native-only cross-check
-test in `rust/crates/kit-core/src/merkle.rs` pins this byte-identity and
-cross-acceptance claim across many tree sizes and proof shapes
-(single/range/multi), including that a mutated proof is rejected by
-both sides and that both sides reject a multi-leaf position list that is
-repeated or not ascending (§5.4).
+§5.1 to §5.5 define the proof bytes and the verification completely. A
+generic binary Merkle tree verifier that implements the same construction
+checks a proof against the **bare folded value**, not the object id. A
+caller that uses one MUST still apply the `domain_digest(TYPE_DOMAIN,
+folded)` wrap of §5.4 before it compares the result with an id, exactly as
+a kit verifier does.
+
+> **Implementation note.** The proof bytes and sibling selection are the
+> same as those of the binary Merkle tree of `commonware-storage`. A
+> native-only test in `rust/crates/kit-core/src/merkle.rs` checks that the
+> two give the same bytes and accept and reject the same proofs, across
+> many tree sizes and proof shapes (single, range and multi), including a
+> mutated proof and a multi-leaf position list that is repeated or not
+> ascending.
 
 ## 6. Invariants
 
