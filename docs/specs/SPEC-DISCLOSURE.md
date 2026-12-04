@@ -81,11 +81,10 @@ trusted commit id; nothing in this chain is ever compared against a bare
 
 ## 3. Wire format
 
-Encoded with `commonware-codec` conventions (SPEC-CONVENTIONS §3
-generalizes; this corpus's specific convention, also used by
-`transfer::PackListNode`, is: fixed integers **big-endian**, every length
-an LEB128 **varint**, arrays raw, `Option<T>` as a bool discriminant
-followed by `T` when present):
+Encoded with the big-endian varint profile of SPEC-CONVENTIONS §3.1
+(also used by `transfer::PackListNode`): fixed integers **big-endian**,
+every vector length a minimal `uvarint32`, arrays raw, `Option<T>` as a
+bool discriminant followed by `T` when present:
 
 ```
 magic   = "KDPB"              (4 raw bytes)
@@ -138,7 +137,7 @@ is any other value (`1` included).
 [`merkle::Proof::decode`](../../rust/crates/kit-core/src/merkle.rs)'s
 `max_items` bound (SPEC-MERKLE-OBJECTS §5.2): 1 for a single-leaf proof,
 2 for a multi-proof over `{0, position}` (§4.3). Every `Vec` read is
-bounded with `read_range` before allocation (§5).
+checked against its stated maximum before allocation (§5).
 
 ### 3.1 Why `ChunkHdr` carries an explicit `chunk_id`
 
@@ -196,10 +195,10 @@ A conformant verifier, given a trusted `commit_id: Hash` and an encoded
        than it declares is rejected even if the wrap of the declared root
        happens to match, and vice versa. **MUST** then wrap the folded
        value and compare to `expected_id` (SPEC-MERKLE-OBJECTS §5.4).
-       A commonware-native verifier performs the wrap check itself and
-       then runs upstream `bmt::Proof::verify_element_inclusion` against
-       `inner_root` unmodified, needing no kit code beyond the public
-       domain constants.
+       A generic binary Merkle tree verifier (SPEC-MERKLE-OBJECTS §5.7)
+       may check the proof against `inner_root` once the wrap check has
+       passed; it needs nothing from kit beyond the public domain
+       constants.
    3. **MUST** reject the whole bundle if `i` is not the last step and
       `mode != Tree` &mdash; every step but the last MUST descend into a
       directory.
@@ -252,8 +251,9 @@ A conformant verifier, given a trusted `commit_id: Hash` and an encoded
        id (SPEC-MERKLE-OBJECTS §3.1, §5.5). The metadata leaf is **never**
        accepted as an externally supplied value at position 0 &mdash; only
        ever recomputed from the very fields being authenticated. A
-       commonware-native verifier runs the wrap check and then upstream
-       `bmt::Proof::verify_multi_inclusion` against `inner_root` unmodified.
+       generic binary Merkle tree verifier (SPEC-MERKLE-OBJECTS §5.7) may
+       check the multi-proof against `inner_root` once the wrap check has
+       passed.
        This step authenticates `leaf_count`.
 
     **Header check, after step 1 and before step 2.** The verifier never
@@ -439,8 +439,9 @@ NOT decompress in order to decide this &mdash; scan entry types first.
 
 ### 7.3 Manifest bytes
 
-Encoded with commonware-codec conventions (fixed integers big-endian,
-lengths LEB128 varint, arrays raw), matching §3. There are two versions.
+Encoded with the big-endian varint profile of SPEC-CONVENTIONS §3.1
+(fixed integers big-endian, lengths minimal `uvarint32`, arrays raw),
+matching §3. There are two versions.
 
 Version 1:
 

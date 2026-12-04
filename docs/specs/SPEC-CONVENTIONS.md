@@ -92,6 +92,27 @@ Where a `SPEC-*.md` document specifies byte layout:
   still carries its own 4-byte length prefix) for uniformity across a
   format's field list, not because the length is ever in doubt.
 
+### 3.1 Big-endian varint profile
+
+Some formats use a second, compact profile instead. A document that uses it
+names this section. In this profile:
+
+- A fixed-width integer is **big-endian**.
+- `uvarint32` and `uvarint64` are unsigned LEB128 integers of at most 32 and
+  64 bits: seven value bits per byte, least significant group first, with the
+  high bit of each byte set when another byte follows. The encoding MUST be
+  minimal: a byte of value `0x00` never follows another byte. A reader MUST
+  reject a non-minimal encoding, a value wider than the stated width, and an
+  encoding that runs past the end of the input.
+- A **vector** `Vec<T>` is `uvarint32(count)` followed by `count` items, each
+  encoded in turn. A byte array of fixed size is its raw bytes, with no
+  prefix. A document that uses a vector states the largest count a reader
+  accepts, and a reader checks the count against that bound before it
+  allocates.
+- A `bool` is one byte, `0x00` or `0x01`. A reader MUST reject any other
+  value. An `Option<T>` is a `bool` followed by `T` when the `bool` is `0x01`.
+- A reader MUST reject bytes that follow the last field of a message.
+
 ## 4. Domain-separator and namespace naming
 
 kit's signing and hashing domain separators (for example, `kit.tag\0`)
@@ -170,6 +191,25 @@ spec's normative text. This keeps a spec usable by an independent,
 non-Rust implementation and keeps it from silently going stale the
 moment kit's own internal factoring changes without the contract
 changing.
+
+The same rule covers the third-party libraries kit builds on. A spec MUST
+NOT define a byte layout, a hash schedule, a constant or a verification
+step by naming a library, a crate, a library type or a library function.
+It states the bytes and the algorithm itself, so that a change of library
+version cannot change the format without a change of the spec. Where a
+library implements a construction that the spec defines, the spec may say
+so in an implementation note:
+
+```text
+> **Implementation note.** <text>
+```
+
+An implementation note is a blockquote that starts with that marker. It
+is informative. It carries no requirement and uses no keyword of §1. The
+golden vectors of §5 pin the bytes, so a library change that alters them
+fails a test instead of passing silently. `scripts/check-spec-vendor-refs.py`
+fails when a library name appears in a spec outside an implementation
+note. CI runs it.
 
 ## 7. Requirement classification
 
