@@ -191,8 +191,9 @@ to a file and streams it on every transport. This section compares the two.
 
 ### Method
 
-- 0.8.0 is the `v0.8.0` tag. 0.9 is `main` at commit `58afb7d`. Both are
-  release builds from one machine.
+- 0.8.0 is the `v0.8.0` tag. 0.9 is `main` six commits after the `v0.8.1`
+  tag, before `v0.9.0`, which contains it. Both are release builds from one
+  machine.
 - The machine is a shared 32-CPU arm64 Linux VM (Neoverse-V2, 125 GiB, ext4)
   with other jobs on it. The last column of each table is the 1-minute load
   average at the end of each run: the median and the highest.

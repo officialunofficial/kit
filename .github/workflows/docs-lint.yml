@@ -10,6 +10,10 @@ on:
       - 'scripts/check-spec-vendor-refs.py'
       - 'scripts/test-check-spec-vendor-refs.sh'
       - 'scripts/check-doc-paths.sh'
+      - 'scripts/check-doc-release-refs.py'
+      - 'scripts/test-check-doc-release-refs.sh'
+      - 'install.sh'
+      - 'rust/Cargo.toml'
       - 'scripts/check-writing.sh'
       - 'scripts/check-writing-patterns.txt'
       - '.github/workflows/docs-lint.yml'
@@ -21,6 +25,10 @@ on:
       - 'scripts/check-spec-vendor-refs.py'
       - 'scripts/test-check-spec-vendor-refs.sh'
       - 'scripts/check-doc-paths.sh'
+      - 'scripts/check-doc-release-refs.py'
+      - 'scripts/test-check-doc-release-refs.sh'
+      - 'install.sh'
+      - 'rust/Cargo.toml'
       - 'scripts/check-writing.sh'
       - 'scripts/check-writing-patterns.txt'
       - '.github/workflows/docs-lint.yml'
@@ -34,6 +42,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The release reference check reads every commit and tag.
+          fetch-depth: 0
 
       - name: Check every docs/specs/SPEC-*.md has a recognized status
         run: bash scripts/check-spec-status.sh
@@ -43,6 +54,12 @@ jobs:
         run: |
           python3 -I -B scripts/check-spec-vendor-refs.py
           bash scripts/test-check-spec-vendor-refs.sh
+        shell: bash
+
+      - name: Check that docs name the release by version, not by commit
+        run: |
+          python3 -I -B scripts/check-doc-release-refs.py
+          bash scripts/test-check-doc-release-refs.sh
         shell: bash
 
       - name: Check that doc paths resolve

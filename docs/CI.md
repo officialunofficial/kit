@@ -59,7 +59,9 @@ The split follows guidance from Google and its partners:
 - `gates.yml` runs every other Linux gate. Its `Gates CI gate` job is the second check to require.
 - `connect-latest.yml` probes the latest compatible patches of the Connect stack. It runs when a manifest changes and every Monday.
 - `rust-security.yml` runs the advisory sweep every Monday. It runs the commands of the `supply` job of `gates.yml`.
-- `docs-lint.yml` runs the spec and path checks when a document changes.
+- `docs-lint.yml` runs the spec and path checks when a document changes. It
+  also checks that the docs name the current release by version and name no
+  commit of this repository by hash.
 - `actionlint.yml` lints the workflow files.
 - `third-party-notices.yml` runs the license check when a dependency changes.
 - `proto.yml` runs the `buf` breaking check against the base branch and the generated-code check.
