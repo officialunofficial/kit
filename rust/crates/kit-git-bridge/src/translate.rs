@@ -13,6 +13,7 @@ use crate::error::{BridgeError, Refusal};
 use crate::gitobj::{GitObject, GitType, Sha1Id, bytes_hex};
 use crate::headers;
 use crate::refname;
+use kit_core::chunker::Chunker;
 use kit_core::object::{ChunkedBlob, Commit, EntryMode, Object, ObjectType, Tag, Tree};
 use kit_core::{Hash, ObjectStore};
 use std::collections::HashMap;
@@ -20,6 +21,12 @@ use std::collections::HashMap;
 /// Anything that can hand the translator deserialized kit objects.
 pub trait ObjectSource {
     fn read_object(&self, h: &Hash) -> Result<Object, BridgeError>;
+
+    /// The type of `h`. The default reads and decodes the whole object; a
+    /// store reads only its prologue.
+    fn object_type(&self, h: &Hash) -> Result<ObjectType, BridgeError> {
+        Ok(self.read_object(h)?.object_type())
+    }
 }
 
 impl ObjectSource for ObjectStore {
@@ -30,6 +37,11 @@ impl ObjectSource for ObjectStore {
             }
             other => BridgeError::Source(format!("{}: {other}", kit_core::to_hex(h))),
         })
+    }
+
+    fn object_type(&self, h: &Hash) -> Result<ObjectType, BridgeError> {
+        ObjectStore::object_type(self, h)
+            .map_err(|e| BridgeError::Source(format!("{}: {e}", kit_core::to_hex(h))))
     }
 }
 
@@ -79,33 +91,20 @@ pub fn translate_blob(data: &[u8]) -> GitObject {
 ///
 /// Refuses (per §4) anything a conformant kit writer cannot have
 /// produced — fixed-size chunking, at-or-below-threshold totals, or
-/// boundaries that differ from the pinned `FastCDC` output — because
-/// such manifests would not survive the §9 round trip. A `FastCDC` v2
-/// manifest is refused too: §9 re-chunks with `FastCDC` v1.
+/// boundaries that differ from the output of the chunker the manifest
+/// names — because such manifests would not survive the §9 round trip.
 pub fn translate_chunked<S: ObjectSource>(
     hash: &Hash,
     manifest: &ChunkedBlob,
     source: &S,
 ) -> Result<GitObject, BridgeError> {
-    use kit_core::chunker::Chunker;
-
-    match Chunker::from_chunk_size(manifest.chunk_size()) {
-        Some(Chunker::FastCdcV1) => {}
-        Some(_) => {
-            return Err(Refusal::NonCanonicalChunking {
-                object: *hash,
-                detail: "FastCDC v2 manifests do not translate; reconstruction re-chunks with FastCDC v1",
-            }
-            .into());
+    let Some(chunker) = Chunker::from_chunk_size(manifest.chunk_size()) else {
+        return Err(Refusal::FixedSizeChunking {
+            object: *hash,
+            chunk_size: manifest.chunk_size(),
         }
-        None => {
-            return Err(Refusal::FixedSizeChunking {
-                object: *hash,
-                chunk_size: manifest.chunk_size(),
-            }
-            .into());
-        }
-    }
+        .into());
+    };
     // The git blob holds the whole file in memory.
     if manifest.total_size() > kit_core::worktree::MAX_FILE_BYTES {
         return Err(Refusal::BlobTooLarge {
@@ -146,15 +145,15 @@ pub fn translate_chunked<S: ObjectSource>(
             }
         }
     }
-    // §4 item 3: boundaries must equal the pinned FastCDC output, or
-    // §9's re-chunking reconstructs a different manifest.
-    let canonical: Vec<usize> = kit_core::ChunkIterator::new(kit_core::FastCdc::v1(), &body)
+    // §4 item 3: boundaries must equal the output of the named chunker,
+    // or §9's re-chunking reconstructs a different manifest.
+    let canonical: Vec<usize> = kit_core::ChunkIterator::new(chunker.cdc(), &body)
         .map(|b| b.length)
         .collect();
     if canonical != lengths {
         return Err(Refusal::NonCanonicalChunking {
             object: *hash,
-            detail: "chunk boundaries differ from the pinned FastCDC output",
+            detail: "chunk boundaries differ from the output of the chunker the manifest names",
         }
         .into());
     }
@@ -208,12 +207,29 @@ pub fn translate_tree(
     })
 }
 
-/// §6: commit with the pinned header layout.
+/// §6: commit with the pinned header layout, for a tree whose chunked
+/// files (if any) are `FastCDC` v1, so no `kit-chunker` header is emitted.
+///
+/// # Errors
+/// As [`translate_commit_with`].
 pub fn translate_commit(
     hash: &Hash,
     c: &Commit,
     tree_id: &Sha1Id,
     parent_ids: &[Sha1Id],
+) -> Result<GitObject, BridgeError> {
+    translate_commit_with(hash, c, tree_id, parent_ids, Chunker::FastCdcV1)
+}
+
+/// §6: commit with the pinned header layout. `chunker` is the chunker
+/// of the chunked files in the commit's tree (§4); a chunker other than
+/// `FastCDC` v1 is named in a last `kit-chunker` header.
+pub fn translate_commit_with(
+    hash: &Hash,
+    c: &Commit,
+    tree_id: &Sha1Id,
+    parent_ids: &[Sha1Id],
+    chunker: Chunker,
 ) -> Result<GitObject, BridgeError> {
     if c.timestamp > i64::MAX as u64 {
         return Err(Refusal::TimestampOverflow {
@@ -282,6 +298,13 @@ pub fn translate_commit(
             &mut body,
             headers::KIT_CONTENT_DIGEST.as_bytes(),
             headers::hash_value(&c.content_digest).as_bytes(),
+        );
+    }
+    if chunker != Chunker::FastCdcV1 {
+        push_line(
+            &mut body,
+            headers::KIT_CHUNKER.as_bytes(),
+            chunker.name().as_bytes(),
         );
     }
     body.push(b'\n');
@@ -384,6 +407,7 @@ pub fn translate_closure<S: ObjectSource>(
     // diamonds.
     let mut stack: Vec<(Hash, bool)> = vec![(*root, false)];
     let mut parsed: HashMap<Hash, Object> = HashMap::new();
+    let mut chunkers = TreeChunkers::default();
 
     while let Some((h, expanded)) = stack.pop() {
         if known.contains_key(&h) {
@@ -407,7 +431,13 @@ pub fn translate_closure<S: ObjectSource>(
         let obj = parsed
             .remove(&h)
             .ok_or_else(|| BridgeError::Source("post-visit without parse".into()))?;
-        let git = translate_one(source, &h, &obj, &|child| known.get(child).copied())?;
+        let chunker = match &obj {
+            Object::Commit(c) => chunkers.of_commit(source, &h, &c.tree_hash)?,
+            _ => Chunker::FastCdcV1,
+        };
+        let git = translate_one(source, &h, &obj, chunker, &|child| {
+            known.get(child).copied()
+        })?;
         let id = git.id();
         sink(&h, &git)?;
         known.insert(h, id);
@@ -422,6 +452,93 @@ pub fn translate_closure<S: ObjectSource>(
         root: root_id,
         emitted,
     })
+}
+
+/// A chunker and one chunked file cut with it.
+type Found = Option<(Chunker, Hash)>;
+
+/// The chunker of the chunked files in each tree seen so far (§4), so a
+/// subtree that many commits share is walked once per export run.
+#[derive(Default)]
+struct TreeChunkers(HashMap<Hash, Found>);
+
+impl TreeChunkers {
+    /// The chunker that the commit `commit`'s git form names: the chunker
+    /// of every chunked file in `tree`, or `FastCDC` v1 when it has none.
+    fn of_commit<S: ObjectSource>(
+        &mut self,
+        source: &S,
+        commit: &Hash,
+        tree: &Hash,
+    ) -> Result<Chunker, BridgeError> {
+        Ok(self
+            .of_tree(source, commit, tree, 0)?
+            .map_or(Chunker::FastCdcV1, |(chunker, _)| chunker))
+    }
+
+    fn of_tree<S: ObjectSource>(
+        &mut self,
+        source: &S,
+        commit: &Hash,
+        tree: &Hash,
+        depth: usize,
+    ) -> Result<Found, BridgeError> {
+        if let Some(found) = self.0.get(tree) {
+            return Ok(*found);
+        }
+        if depth > kit_core::store::MAX_TREE_DEPTH {
+            return Err(BridgeError::Source(format!(
+                "tree {} nests deeper than {} levels",
+                kit_core::to_hex(tree),
+                kit_core::store::MAX_TREE_DEPTH
+            )));
+        }
+        let Object::Tree(t) = source.read_object(tree)? else {
+            return Err(BridgeError::Source(format!(
+                "{} is not a tree",
+                kit_core::to_hex(tree)
+            )));
+        };
+        let mut found: Found = None;
+        for entry in &t.entries {
+            let here = match entry.mode {
+                EntryMode::Tree => self.of_tree(source, commit, &entry.object_hash, depth + 1)?,
+                EntryMode::Blob | EntryMode::Executable => {
+                    chunker_of_file(source, &entry.object_hash)?
+                }
+                EntryMode::Symlink => None,
+            };
+            found = match (found, here) {
+                (Some((a, first)), Some((b, second))) if a != b => {
+                    return Err(Refusal::MixedChunkers {
+                        object: *commit,
+                        first,
+                        second,
+                    }
+                    .into());
+                }
+                (None, here) => here,
+                (found, _) => found,
+            };
+        }
+        self.0.insert(*tree, found);
+        Ok(found)
+    }
+}
+
+/// The content-defined chunker that the file `file` was cut with, or
+/// `None` for a plain blob. A fixed-size manifest is `None` here and is
+/// refused when it is translated.
+fn chunker_of_file<S: ObjectSource>(source: &S, file: &Hash) -> Result<Found, BridgeError> {
+    if source.object_type(file)? != ObjectType::ChunkedBlob {
+        return Ok(None);
+    }
+    match source.read_object(file)? {
+        Object::ChunkedBlob(manifest) => {
+            Ok(Chunker::from_chunk_size(manifest.chunk_size()).map(|chunker| (chunker, *file)))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// The child hashes that must be translated before `obj` (§1.1 graph
@@ -452,6 +569,7 @@ fn translate_one<S: ObjectSource>(
     source: &S,
     hash: &Hash,
     obj: &Object,
+    chunker: Chunker,
     resolve: &impl Fn(&Hash) -> Option<Sha1Id>,
 ) -> Result<GitObject, BridgeError> {
     match obj {
@@ -481,7 +599,7 @@ fn translate_one<S: ObjectSource>(
                         .ok_or_else(|| BridgeError::Source("commit parent not translated".into()))
                 })
                 .collect::<Result<_, _>>()?;
-            translate_commit(hash, c, &tree_id, &parent_ids)
+            translate_commit_with(hash, c, &tree_id, &parent_ids, chunker)
         }
         Object::Tag(t) => {
             let target_id = resolve(&t.target)

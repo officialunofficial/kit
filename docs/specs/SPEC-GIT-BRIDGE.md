@@ -120,32 +120,41 @@ manifest order. The concatenated length MUST equal the manifest's
 `total_size` (this is already a SPEC-OBJECTS §7 invariant).
 
 **Only canonical writer output translates.** Reconstruction (§9)
-re-chunks the flattened bytes with the pinned FastCDC parameters
-(SPEC-FASTCDC: frozen seed, 16/64/256 KiB, threshold 1 MiB); that
-round-trips bit-exactly **iff** the source manifest is exactly what a
-conformant kit writer produces. A bridge MUST therefore refuse, with
-an actionable error naming the object, any manifest that:
+re-chunks the flattened bytes with the pinned FastCDC parameters of
+the chunker the manifest names (SPEC-FASTCDC: frozen seed,
+16/64/256 KiB, threshold 1 MiB, v1 or v2 masks); that round-trips
+bit-exactly **iff** the source manifest is exactly what a conformant
+kit writer produces. A bridge MUST therefore refuse, with an
+actionable error naming the object, any manifest that:
 
-1. uses a layout other than FastCDC v1 (`chunk_size = 0`). This includes
-   fixed-size layouts (`1..=0x7FFF_FFFF`) and FastCDC v2
-   (`0x8000_0002`). The manifest decoder already refuses unknown profile
-   IDs (SPEC-OBJECTS §7);
+1. uses a layout other than a content-defined chunker: FastCDC v1
+   (`chunk_size = 0`) or FastCDC v2 (`0x8000_0002`). This refuses
+   fixed-size layouts (`1..=0x7FFF_FFFF`). The manifest decoder
+   already refuses unknown profile IDs (SPEC-OBJECTS §7);
 2. has `total_size` at or below the 1 MiB chunking threshold (a
    conformant writer stores such content as a plain blob; the
    round-trip would change the object graph); or
-3. has chunk boundaries that differ from the pinned FastCDC output
-   over the flattened bytes (verified by re-running the chunker
-   during translation); or
+3. has chunk boundaries that differ from the output of its own
+   chunker over the flattened bytes (verified by re-running that
+   chunker during translation); or
 4. has `total_size` above 1 GiB, the per-file cap of a git blob on
    import (SPEC-GIT-IMPORT §3.1). The bridge refuses it before it reads
    a chunk.
 
+A git blob does not record which chunker cut it, so the commit does
+(§6.1 `kit-chunker`). Every chunked blob reachable from one commit's
+tree MUST therefore name the same chunker; a bridge MUST refuse a
+commit whose tree mixes FastCDC v1 and v2 manifests, naming the commit
+and both chunkers. A repository that switched chunkers part-way
+through its history exports fine: each commit names its own chunker.
+
 These refusals are what make the §1.1 lossless guarantee
 unconditional for everything the bridge actually emits.
 
-Reconstruction: bytes > 1 MiB re-chunk via pinned FastCDC into chunk
-blobs + a `chunk_size = 0` manifest; bytes ≤ 1 MiB reconstruct as a
-plain blob. This reproduces the writer-side decision rule, so the
+Reconstruction: bytes > 1 MiB re-chunk with the chunker the
+referencing commit names (§6.1; FastCDC v1 when it names none) into
+chunk blobs + a manifest whose `chunk_size` is that chunker's id;
+bytes ≤ 1 MiB reconstruct as a plain blob. This reproduces the writer-side decision rule, so the
 round-trip is exact for any store produced by kit writers.
 
 ---
@@ -204,6 +213,7 @@ kit-tree <64 lowercase hex>                (kit tree_hash)
 kit-parent <64 lowercase hex>              (one per kit parent, in order)
 kit-message-hash <64 lowercase hex>        (only if non-zero)
 kit-content-digest <64 lowercase hex>      (only if non-zero)
+kit-chunker <name>                         (only if not fastcdc-v1)
 <empty line>
 <message bytes, verbatim>
 ```
@@ -212,7 +222,14 @@ Header order is exactly as listed and is normative. `kit-parent`
 headers appear in kit parent order (which always matches the `parent`
 line order). `kit-message-hash` / `kit-content-digest` are emitted
 iff the corresponding 32-byte slot is non-zero (SPEC-OBJECTS §5.1
-defines zero as "absent"). All other `kit-*` headers are always
+defines zero as "absent"). `kit-chunker` is emitted iff the commit's
+tree holds at least one chunked blob and those blobs were cut with a
+chunker other than FastCDC v1; its value is that chunker's name,
+`fastcdc-v2` (SPEC-FASTCDC §11). It is not a kit commit field: it
+tells reconstruction (§9) how to re-chunk the tree's git blobs. A
+commit without it reconstructs with FastCDC v1, so every commit the
+bridge emitted before this header existed keeps its bytes and SHA-1.
+All other `kit-*` headers are always
 emitted &mdash; including an all-zero `kit-signature` (the object layer
 accepts unsigned commits structurally; the bridge translates what is
 stored and never invents or strips signatures).
@@ -352,13 +369,18 @@ headers in the `kit-*` namespace, a `tag`/`commit` without
 `kit-schema`, git modes with no kit equivalent such as `160000`,
 etc.).
 
-- blob: re-wrap bytes ≤ 1 MiB as `blob`; > 1 MiB re-chunk per §4.
+- blob: re-wrap bytes ≤ 1 MiB as `blob`; > 1 MiB re-chunk per §4,
+  with the chunker of the commit whose tree is being rebuilt.
 - tree: map modes back, re-sort to kit byte-lex order, replace each
   child SHA-1 with the BLAKE3 of the reconstructed child.
 - commit: rebuild SPEC-OBJECTS §5 layout from `kit-tree`,
   `kit-parent`*, `kit-author`, message bytes, the author-line
   timestamp, `kit-signer`, `kit-message-hash` / `kit-content-digest`
-  (zero when absent), `kit-signature`.
+  (zero when absent), `kit-signature`. A `kit-chunker` header names
+  the chunker for the commit's tree; reconstruction MUST refuse a
+  duplicate header, a value other than `fastcdc-v2`, and a header the
+  bridge would not have emitted (`fastcdc-v1`). Rebuilding the commit
+  re-emits the header, so the commit's git bytes cover it.
 - tag: rebuild SPEC-OBJECTS §6a layout from `kit-target`,
   `kit-target-type`, the `tag` name bytes, `kit-tagger`, message,
   timestamp, `kit-signer`, `kit-signature`.
@@ -594,9 +616,14 @@ manifest bytes and both ids are pinned like every other vector.
 7. **Unsigned annotated tag**: all-zero signature carried verbatim.
 8. **Signed tag**: real signature; shallow verification succeeds.
 9. **Chunked blob**: > 1 MiB content; flatten + re-chunk round-trip.
+10. **FastCDC v2 commit**: a signed commit whose tree holds vector 9's
+    content cut with FastCDC v2; assert the trailing
+    `kit-chunker fastcdc-v2` header, that the git blob id equals
+    vector 9's, and that reconstruction with FastCDC v2 rebuilds the
+    v2 manifest.
 
 Every vector MUST round-trip through §9 to bit-identical kit bytes,
-and vectors 5–8 MUST shallow-verify (§10) with their original
+and vectors 5–8 and 10 MUST shallow-verify (§10) with their original
 signatures (vector 7 reporting "unsigned").
 
 ---
@@ -697,7 +724,7 @@ under steps 2–3**; SHA-1 remains a locator everywhere else (§2).
 
 | Version | Changes |
 |---------|---------|
-| 1 | Initial mapping: blob/chunked-blob/tree/commit/tag export, remix refused with reserved carrier, shallow/deep verification, `git-bridge/v1` attestation, ref CAS mirror semantics. Amended in-series (pre-merge): fork/passthrough mode + origin guard + fork audit (§14), §1.4 determinism domain restated, attestation scoping, import direction split out to SPEC-GIT-IMPORT. |
+| 1 | Initial mapping: blob/chunked-blob/tree/commit/tag export, remix refused with reserved carrier, shallow/deep verification, `git-bridge/v1` attestation, ref CAS mirror semantics. Amended in-series (pre-merge): fork/passthrough mode + origin guard + fork audit (§14), §1.4 determinism domain restated, attestation scoping, import direction split out to SPEC-GIT-IMPORT. Amended in-series: FastCDC v2 manifests export, carried by the optional `kit-chunker` commit header (§4, §6.1, §9, vector 10); a commit that mixes chunkers is refused. Output for FastCDC v1 history is unchanged. |
 
 ---
 
@@ -706,7 +733,7 @@ under steps 2–3**; SHA-1 remains a locator everywhere else (§2).
 | Invariant | Enforced by |
 |---|---|
 | Two implementations translating the same kit history emit byte- and SHA-identical git objects, with no shared state | translation is a pure function of source object bytes (fork mode: of *(store, import map)*); no clock, locale, config, or key material consulted (§1.4) |
-| Every translated object reconstructs to bit-exact kit bytes and its original signature re-verifies | the §3/§4/§7.1/§12.1 refusal set (oversize plain blobs, non-canonical manifests, git-illegal names) plus the verification-only inverse (§9), which fails closed on anything not bridge-shaped |
+| Every translated object reconstructs to bit-exact kit bytes and its original signature re-verifies | the §3/§4/§7.1/§12.1 refusal set (oversize plain blobs, non-canonical or mixed-chunker manifests, git-illegal names) plus the verification-only inverse (§9), which fails closed on anything not bridge-shaped |
 | Only objects with the `schema_version` of their type are ever translated | version keying refuses any other prologue, per ref (§1.2) |
 | A carried signature never verifies over git bytes; SHA-1 is a locator, never identity or proof | shallow/deep verification rebuilds kit signing bytes only (§10); integrity rides on BLAKE3 + Ed25519 (§2, §11) |
 | An all-zero signature reports "unsigned", never "tampered" | pinned reporting rule (§10) |

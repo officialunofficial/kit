@@ -6,6 +6,7 @@
 //! differential check against the real `git` binary when present.
 #![allow(clippy::unwrap_used)] // unwrap is the assertion in test helpers
 
+use kit_core::chunker::Chunker;
 use kit_core::object::{Blob, Commit, EntryMode, Identity, Object, Tag, Tree, TreeEntry};
 use kit_core::sign::{KeyPair, sign_commit, sign_tag};
 use kit_core::{Hash, ObjectStore};
@@ -388,38 +389,128 @@ fn fixed_size_chunking_is_refused() {
     );
 }
 
-/// §4 item 1: a `FastCDC` v2 manifest is refused as non-canonical, even
-/// when its chunks are the v2 output of its bytes.
+fn pseudo_random(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            state.to_le_bytes()[7]
+        })
+        .collect()
+}
+
+/// A signed commit over a tree of `files`, each a name and its object.
+fn commit_files(store: &ObjectStore, files: &[(&str, Hash)]) -> Hash {
+    let mut entries: Vec<TreeEntry> = files
+        .iter()
+        .map(|(name, object_hash)| TreeEntry {
+            name: name.as_bytes().to_vec(),
+            mode: EntryMode::Blob,
+            object_hash: *object_hash,
+        })
+        .collect();
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    let tree = put(store, &Object::Tree(Tree { entries }));
+    signed_commit(store, tree, vec![], "files\n")
+}
+
+/// §4, §9: a commit whose chunked files are cut with `FastCDC` v2 carries a
+/// last `kit-chunker fastcdc-v2` header, and every object it reaches
+/// reconstructs bit for bit with the chunker the header names.
 #[test]
-fn fastcdc_v2_chunking_is_refused() {
+fn a_fastcdc_v2_commit_round_trips_with_its_chunker_header() {
     let (_d, store) = store();
-    let mut data = vec![0u8; 3 * 1024 * 1024];
-    let mut state = 0x6E1D_u64;
-    for byte in &mut data {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        *byte = state.to_le_bytes()[7];
-    }
-    let manifest = kit_core::worktree::store_file_object_with(
-        &store,
-        &data,
-        kit_core::chunker::Chunker::FastCdcV2,
-    )
-    .unwrap();
-    let mut known = HashMap::new();
-    let err = translate_closure(&store, &manifest, &mut known, &mut |_, _| Ok(())).unwrap_err();
+    let data = pseudo_random(3 * 1024 * 1024, 0x6E1D);
+    let manifest =
+        kit_core::worktree::store_file_object_with(&store, &data, Chunker::FastCdcV2).unwrap();
+    let small = kit_core::worktree::store_file_object(&store, b"small\n").unwrap();
+    let commit = commit_files(&store, &[("big.bin", manifest), ("small.txt", small)]);
+    let (known, emitted) = translate_all(&store, &commit);
+    let inverse: HashMap<[u8; 20], Hash> = known.iter().map(|(k, v)| (*v, *k)).collect();
+
+    let git_commit = &emitted.last().unwrap().1;
+    assert_eq!(emitted.last().unwrap().0, commit);
+    let text = String::from_utf8_lossy(&git_commit.body);
     assert!(
-        matches!(
-            err,
-            BridgeError::Refused(kit_git_bridge::Refusal::NonCanonicalChunking { .. })
-        ),
-        "got {err}"
+        text.contains("\nkit-signature ") && text.contains("\nkit-chunker fastcdc-v2\n\n"),
+        "{text}"
     );
-    // The same bytes stored by the default writer translate.
+    let chunker = reconstruct::chunker_of_commit(&git_commit.body).unwrap();
+    assert_eq!(chunker, Chunker::FastCdcV2);
+    assert_eq!(
+        shallow_verify(git_commit).unwrap(),
+        ShallowVerdict::Verified
+    );
+    for (kit_hash, git_obj) in &emitted {
+        let rec = reconstruct::reconstruct_with(git_obj, &|id| inverse.get(id).copied(), chunker)
+            .unwrap();
+        assert_eq!(rec.hash, *kit_hash);
+        assert_eq!(rec.bytes, store.read(kit_hash).unwrap());
+        for (h, bytes) in rec.extras {
+            assert_eq!(store.read(&h).unwrap(), bytes);
+        }
+    }
+    // The flattened blob reconstructs to the v1 id under the v1 rule.
+    let big = emitted.iter().find(|(h, _)| *h == manifest).unwrap();
     let v1 = kit_core::worktree::store_file_object(&store, &data).unwrap();
+    assert_eq!(reconstruct::reconstruct_blob(&big.1.body).unwrap().hash, v1);
+}
+
+/// §4: a commit whose tree holds files cut with two chunkers has no single
+/// reconstruction rule, so it is refused and names one file of each.
+#[test]
+fn a_commit_that_mixes_chunkers_is_refused() {
+    let (_d, store) = store();
+    let data = pseudo_random(3 * 1024 * 1024, 0x77);
+    let v1 = kit_core::worktree::store_file_object(&store, &data).unwrap();
+    let v2 =
+        kit_core::worktree::store_file_object_with(&store, &data[1..], Chunker::FastCdcV2).unwrap();
+    let commit = commit_files(&store, &[("a.bin", v1), ("b.bin", v2)]);
     let mut known = HashMap::new();
-    translate_closure(&store, &v1, &mut known, &mut |_, _| Ok(())).unwrap();
+    let err = translate_closure(&store, &commit, &mut known, &mut |_, _| Ok(())).unwrap_err();
+    match err {
+        BridgeError::Refused(kit_git_bridge::Refusal::MixedChunkers {
+            object,
+            first,
+            second,
+        }) => {
+            assert_eq!((object, first, second), (commit, v1, v2));
+        }
+        other => panic!("got {other}"),
+    }
+}
+
+/// §9: only the exact `kit-chunker` header the bridge emits reconstructs.
+/// A v1 header, an unknown name and a repeated header are refused. A
+/// removed header still reconstructs the commit; deep verification then
+/// finds that its tree does not rebuild under `FastCDC` v1.
+#[test]
+fn reconstruct_refuses_a_kit_chunker_header_the_bridge_does_not_emit() {
+    let (_d, store) = store();
+    let data = pseudo_random(3 * 1024 * 1024, 0x99);
+    let manifest =
+        kit_core::worktree::store_file_object_with(&store, &data, Chunker::FastCdcV2).unwrap();
+    let commit = commit_files(&store, &[("big.bin", manifest)]);
+    let (_, emitted) = translate_all(&store, &commit);
+    let body = emitted.last().unwrap().1.body.clone();
+    reconstruct::reconstruct_commit(&body).unwrap();
+    let text = String::from_utf8(body).unwrap();
+    for (from, to) in [
+        ("kit-chunker fastcdc-v2\n", "kit-chunker fastcdc-v1\n"),
+        ("kit-chunker fastcdc-v2\n", "kit-chunker fastcdc-v3\n"),
+        (
+            "kit-chunker fastcdc-v2\n",
+            "kit-chunker fastcdc-v2\nkit-chunker fastcdc-v2\n",
+        ),
+    ] {
+        let forged = text.replacen(from, to, 1);
+        assert!(
+            reconstruct::reconstruct_commit(forged.as_bytes()).is_err(),
+            "{to:?}"
+        );
+    }
 }
 
 /// Counts chunk reads so a test can see where the read loop stops.

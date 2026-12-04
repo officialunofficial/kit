@@ -1693,13 +1693,19 @@ pub fn sparse_wire_decode_one_iteration(input: &[u8]) {
 /// and `parse_person` never panic. An accepted raw object re-renders to
 /// exactly the input bytes.
 pub fn git_object_parse_one_iteration(input: &[u8]) {
-    use kit_git_bridge::{author, gitobj::GitObject, gitparse, headers};
+    use kit_git_bridge::{author, gitobj::GitObject, gitparse, headers, reconstruct};
     let input = &input[..input.len().min(MAX_INPUT)];
     if let Some(obj) = GitObject::parse_raw(input) {
         assert_eq!(obj.raw(), input, "accepted object must re-render exactly");
     }
     let _ = author::parse_timestamp(input);
     let _ = gitparse::parse_person(input);
+    // The commit chunker header: a reconstructed commit names the chunker
+    // that `chunker_of_commit` reads from the same bytes.
+    let chunker = reconstruct::chunker_of_commit(input);
+    if reconstruct::reconstruct_commit(input).is_ok() {
+        assert!(chunker.is_ok(), "a reconstructed commit names a chunker");
+    }
     if let Ok(text) = core::str::from_utf8(input) {
         let _ = headers::parse_identity(text);
         let _ = headers::parse_hash(text);
@@ -1895,6 +1901,12 @@ pub fn chunked_blob_build_one_iteration(input: &[u8]) {
     assert_eq!(manifest.total_size(), input.len() as u64);
     assert_eq!(manifest.chunk_size(), 0);
     assert_eq!(manifest.chunks().is_empty(), input.is_empty());
+
+    // A repository's `chunker` file names a chunker only as exactly its
+    // name and a newline.
+    if let Some(chunker) = kit_core::chunker::Chunker::from_line(input) {
+        assert_eq!(format!("{}\n", chunker.name()).as_bytes(), input);
+    }
 
     // The FastCDC v2 manifest names its chunker, decodes back to itself,
     // and its cuts cover the input.

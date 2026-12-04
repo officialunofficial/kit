@@ -8,8 +8,8 @@ audience: implementers of compatible chunkers; anyone reproducing chunked_blob h
 # SPEC-FASTCDC &mdash; kit v1 content-defined chunking
 
 Status: **Normative** for kit v1 (content-defined chunking of large
-files). §11 (FastCDC v2) is **draft**: it is specified and implemented,
-and no writer uses it by default.
+files). §11 specifies FastCDC v2, the chunker that new repositories
+write; repositories created before it keep FastCDC v1 (§11.3).
 Scope: gear table derivation, chunking parameters, and the determinism
 contract that makes chunked_blob hashes stable across producers.
 
@@ -339,11 +339,12 @@ and the manifest id from this document and SPEC-OBJECTS alone.
 | Any two conformant chunkers agree on chunk count, byte offsets, chunk hashes, and manifest hash | cross-implementation contract (§7); boundary goldens (§8 vectors 4–5) |
 | A build with the wrong seed or parameters cannot ship silently | gear-table-hash pin and boundary goldens fail loudly at test time (§8 vectors 9–10) |
 | A manifest says which chunker cut it | `chunk_size` is `0` for v1 and `0x8000_0002` for v2 (§6, §11.2) |
-| No writer produces v2 manifests unless its caller asks | §11.3; the default store path is v1 |
+| A repository's writers all use the chunker the repository names | the store reads `.kit/chunker` on open; every write path cuts with it, and an unknown name refuses to open for writing (§11.3) |
+| A repository without a chunker file writes exactly what it wrote before | no file means FastCDC v1 (§11.3) |
 
 ---
 
-## 11. FastCDC v2 (draft)
+## 11. FastCDC v2
 
 FastCDC v2 is a second content-defined chunker. It keeps the gear table
 (§3), the sizes (§4: 16, 64 and 256 KiB) and the cut loop (§5), and
@@ -389,12 +390,38 @@ the range reserved by SPEC-OBJECTS §7.
 
 ### 11.3 Selecting a chunker
 
-A writer MUST cut with FastCDC v1 and write `chunk_size = 0` unless its
-caller asks for v2. Repositories written before this revision therefore
-read and write byte-identically. kit-core exposes v2 only through
-explicit calls (`Chunker::FastCdcV2`, `store_file_object_with`,
-`chunked_blob_from_bytes_with`). No command line flag or configuration
-key selects it yet. Making v2 a default is a separate format decision.
+Each repository names one chunker for its writers in the file
+`.kit/chunker` (in the common directory, shared by every worktree).
+The file holds exactly one name and a newline: `fastcdc-v1\n` or
+`fastcdc-v2\n`.
+
+- No file means FastCDC v1. Repositories created before this revision
+  have none, so they keep reading and writing byte-identically.
+- Any other content (a longer file, a missing or extra newline,
+  whitespace, another case, an unknown name) MUST refuse: the store
+  does not open, and the error asks the user to update kit. A writer
+  never guesses a chunker.
+- Every path that stores or hashes file content (add, commit, status,
+  merge conflict handling, dry runs) cuts with the named chunker
+  and writes its id as `chunk_size` (§11.2).
+
+How the file is set:
+
+- `kit init` writes `fastcdc-v2` unless given `--chunker fastcdc-v1`.
+- `kit clone` writes the chunker of the first chunked file in the
+  cloned HEAD's tree, walked in tree order, so a clone keeps cutting
+  like its source. If HEAD has no chunked file, clone writes
+  `fastcdc-v2`.
+- `kit config chunker <name>` changes it. A change affects only
+  later writes: files already stored keep their ids, and no history is
+  rewritten. It cannot be unset.
+
+A tree may hold v1 and v2 manifests at once, for example after a
+repository switches, or when an older kit that ignores the file writes
+into a v2 repository. That is valid: content equality does not depend
+on the chunker (§11.4), so status does not report an unchanged file as
+modified because the store now names a different chunker. Only the git
+bridge requires one chunker per commit (§11.5).
 
 ### 11.4 Reading
 
@@ -405,9 +432,13 @@ ids differ, so a v1 and a v2 object of the same bytes are equal content.
 
 ### 11.5 Git bridge
 
-The git bridge reconstructs chunked blobs by re-chunking with FastCDC
-v1 (SPEC-GIT-BRIDGE §4, §9). It refuses a v2 manifest as non-canonical,
-so a v2 object is never exported in a form that would not round-trip.
+A git blob does not record its chunker, so the git bridge records it
+on the commit: a commit whose tree holds v2 manifests carries the
+header `kit-chunker fastcdc-v2`, and reconstruction re-chunks that
+tree's blobs with v2 (SPEC-GIT-BRIDGE §4, §6.1, §9). A commit without
+the header reconstructs with v1, so mirrors of v1 history are
+unchanged. The bridge refuses a commit whose tree mixes v1 and v2
+manifests, because one header cannot name both.
 
 ### 11.6 Measured comparison (informative)
 

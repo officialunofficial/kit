@@ -47,7 +47,7 @@ from recurring.
 | `fuzz_targets/history_order_decode.rs` | `TimestampDiscovery::decode` (every accepted input re-encodes to exactly itself) |
 | `fuzz_targets/conflict_state_decode.rs` | `ops::conflict_state::deserialize_conflicts` (an accepted list survives a serialize and deserialize round trip) |
 | `fuzz_targets/sparse_wire_decode.rs` | `sparse::decode_sparse_response` / `sparse::decode_sparse_cache` (never panics on any input) |
-| `fuzz_targets/git_object_parse.rs` | `gitobj::GitObject::parse_raw` and the `kit-git-bridge` header, timestamp and person parsers (an accepted raw object re-renders to exactly the input) |
+| `fuzz_targets/git_object_parse.rs` | `gitobj::GitObject::parse_raw`, the `kit-git-bridge` header, timestamp and person parsers, and the bridge commit reconstruction with its `kit-chunker` header (an accepted raw object re-renders to exactly the input) |
 | `fuzz_targets/repo_identity_parse.rs` | The `repo_identity` namespace, repository and remote identity `parse` functions (an accepted value re-parses from its text form to the same text) |
 | `fuzz_targets/commitment_parse.rs` | `write_auth::ContentCommitment::parse` (an accepted commitment displays as exactly the input text) |
 | `fuzz_targets/ignore_parse.rs` | `ignore::parse` / `ignore::parse_checked` / `ops::restore::parse_sparse_patterns` (never panics on any text; the checked parse agrees with the plain parse and refuses only past the pattern count or length limit) |
@@ -57,7 +57,7 @@ from recurring.
 | `fuzz_targets/stash_list.rs` | `ops::stash::deserialize_list` (an accepted list re-encodes to exactly itself) |
 | `fuzz_targets/bridge_map.rs` | The `kit-git-bridge` map and ref-state loaders (never panic on any file content) |
 | `fuzz_targets/pack_cursor_decode.rs` | `pack::window::WindowCursor::from_bytes` (an accepted cursor re-encodes to exactly itself) |
-| `fuzz_targets/chunked_blob_build.rs` | `worktree::chunked_blob_from_bytes` (the manifest records the input length); `worktree::chunked_blob_from_bytes_with` and `Chunker::FastCdcV2` (the v2 manifest names its chunker, decodes back to itself, and its cuts cover the input); `chunker` cut bounds, coverage, and parallel and streaming cuts matching the sequential iterator |
+| `fuzz_targets/chunked_blob_build.rs` | `worktree::chunked_blob_from_bytes` (the manifest records the input length); `worktree::chunked_blob_from_bytes_with` and `Chunker::FastCdcV2` (the v2 manifest names its chunker, decodes back to itself, and its cuts cover the input); `chunker` cut bounds, coverage, and parallel and streaming cuts matching the sequential iterator; `Chunker::from_line`, the repository `chunker` file parser (an accepted line is exactly a name and a newline) |
 | `fuzz_targets/trust_roots_parse.rs` | `trust_roots::parse` / `kit_core::hash::from_hex_bytes` (an accepted file serializes to text that parses back to the same entries; every accepted key has a length that fits its kind) |
 | `fuzz_targets/ssh_url_parse.rs` | `kit_transport_ssh::parse_kit_ssh_url` / `validate_ssh_path` (an accepted target has a user, a host and a valid path, and no control byte) |
 | `fuzz_targets/ssh_cursor_reply.rs` | `kit_transport_ssh::cursor_from_reply` (an accepted cursor is 1 to 64 bytes and comes from a reply with no unknown field) |
@@ -130,9 +130,9 @@ Each one has a fuzz target, or a written reason why it has none.
 | `kit_core::write_auth::ContentCommitment::parse` | `commitment_parse` |
 | `kit_core::ignore::parse`, `parse_checked`, `ops::restore::parse_sparse_patterns` | `ignore_parse` |
 | `kit_core::object::TreeEntry::validate_name`, `kit_core::index::validate_index_path`, `kit_core::refs::validate_ref_name`, `validate_ref_name_grammar`, `check_new_ref_name` | `name_rules` |
-| `kit_core::worktree::chunked_blob_from_bytes`, `chunked_blob_from_bytes_with` | `chunked_blob_build` |
+| `kit_core::worktree::chunked_blob_from_bytes`, `chunked_blob_from_bytes_with`, `chunker::Chunker::from_line` | `chunked_blob_build` |
 | `kit_git_bridge::gitparse` `parse_commit`, `parse_tag`, `parse_tree`, `parse_person` | `git_commit_parse`, `git_tag_parse`, `git_tree_parse`, `git_object_parse` |
-| `kit_git_bridge::gitobj::GitObject::parse_raw`, `author::parse_timestamp`, `headers` `parse_identity`, `parse_hash`, `parse_signature` | `git_object_parse` |
+| `kit_git_bridge::gitobj::GitObject::parse_raw`, `author::parse_timestamp`, `headers` `parse_identity`, `parse_hash`, `parse_signature`, `reconstruct` `chunker_of_commit`, `reconstruct_commit` | `git_object_parse` |
 | `kit_keystore` encrypted key record `decode` | `software_key_record` |
 | `libkit::config` text parsing (`apply_text`), `split_alias` | `config_parse` |
 | `libkit::config::parse_pipe_list` | None. It splits a user-written config value on `\|`. It does no other parsing. Unit tests cover it. |

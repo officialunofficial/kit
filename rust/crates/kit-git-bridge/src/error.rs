@@ -78,6 +78,14 @@ pub enum Refusal {
     DuplicateTreeEntry { object: Hash },
     /// Import: tree nesting beyond `MAX_TREE_DEPTH` (128).
     TreeTooDeep { object: Hash },
+    /// Export: a commit's tree holds chunked files cut with two chunkers.
+    /// Its git commit names one chunker for reconstruction, so the tree
+    /// would not round-trip (SPEC-GIT-BRIDGE §4).
+    MixedChunkers {
+        object: Hash,
+        first: Hash,
+        second: Hash,
+    },
 }
 
 impl fmt::Display for Refusal {
@@ -201,6 +209,18 @@ impl fmt::Display for Refusal {
                 "git tree {} nests deeper than 128 levels; refusing (matches kit's \
                  MAX_TREE_DEPTH defense)",
                 &to_hex(object)[..40]
+            ),
+            Self::MixedChunkers {
+                object,
+                first,
+                second,
+            } => write!(
+                f,
+                "commit {} holds chunked files cut with two chunkers ({} and {}); \
+                 a git mirror needs one chunker per commit (SPEC-GIT-BRIDGE §4)",
+                to_hex(object),
+                to_hex(first),
+                to_hex(second)
             ),
         }
     }
@@ -381,6 +401,18 @@ mod tests {
                 vec!["collide"],
             ),
             (Refusal::TreeTooDeep { object: OBJECT }, vec!["128 levels"]),
+            (
+                Refusal::MixedChunkers {
+                    object: OBJECT,
+                    first: [1; 32],
+                    second: [2; 32],
+                },
+                vec![
+                    "two chunkers",
+                    "0101010101010101010101010101010101010101010101010101010101010101",
+                    "0202020202020202020202020202020202020202020202020202020202020202",
+                ],
+            ),
         ];
         for (refusal, details) in cases {
             let message = refusal.to_string();
