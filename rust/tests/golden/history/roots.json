@@ -1,0 +1,53 @@
+{
+  "leaf_rule": "leaf i is BLAKE3(be64(i))",
+  "roots": [
+    {
+      "leaves": 0,
+      "root_hex": "93027240ab099263be56afec706cccc0bcf70e8603b89c7b2186e650659747f0"
+    },
+    {
+      "leaves": 1,
+      "root_hex": "849d07f9c5d9204e3e8b2e2ba2c12eff4c866bdbcb2e2b19ae6d9869b6895811"
+    },
+    {
+      "leaves": 2,
+      "root_hex": "e5d665289bce9abf6b186b83d337a7b59450bddf17305afa601bf20ddee1fc7f"
+    },
+    {
+      "leaves": 3,
+      "root_hex": "a4f6ed20e3bcb276c8c0128c1051c55d4135c8327839a50ebc826a4f0da6e3aa"
+    },
+    {
+      "leaves": 4,
+      "root_hex": "a9e360fb66c626ba30392b2970308cd61500726d4e6d508d197ad37ab112d5ba"
+    },
+    {
+      "leaves": 5,
+      "root_hex": "a89b5b1e95b775bfb4fe7b6715f1473aaba4430221c8c5a0c43b08041ee29286"
+    },
+    {
+      "leaves": 6,
+      "root_hex": "c0e32a9aec28d189e20c27d4098de5b847f6f1ccbafeb691ca37f0043b612412"
+    },
+    {
+      "leaves": 7,
+      "root_hex": "415201c8a5727aafb234b96c7afb339cd0691c0fd3b684cbfdab28524a127a5d"
+    },
+    {
+      "leaves": 8,
+      "root_hex": "b021e76b4942a067a347a1880b4821e49a1a0a11fd2176f710bdb33482b43b17"
+    },
+    {
+      "leaves": 11,
+      "root_hex": "da20b88ebda3514d7626dc85527545fb3d8c66ad8f999263944323ef9ea0e073"
+    },
+    {
+      "leaves": 64,
+      "root_hex": "a2705cb8cefa51e52d311cd346dbf238a3a59492e6e6507bce4994022dc8de8c"
+    },
+    {
+      "leaves": 100,
+      "root_hex": "d118640030363d924a08f4345aa8a0ad1418964edc34f54b0d6cb06e9f5b10d3"
+    }
+  ]
+}

@@ -10,7 +10,7 @@ audience: implementers of first-parent ancestry proofs and local history recover
 Normative for the opt-in `history-mmr` feature (the feature and directory
 names predate this document's move to a Merkle Mountain **Belt**; they are
 identifiers, not a claim about the tree shape below). Existing object IDs,
-commit signatures, and the frozen digest/bagging parameters are unchanged.
+commit signatures, and the frozen digest/bagging parameters of §2 are unchanged.
 v1 introduces an auxiliary namespace and context descriptor for verified
 first-parent ancestry.
 
@@ -34,154 +34,187 @@ Generation and repository identities are outside the MMB digest. Two branch
 incarnations with the same ancestry may therefore share an MMB root; their
 context descriptors distinguish them.
 
-The primitive is the existing `CommitHistory` in-memory Merkle Mountain Belt
-(MMB) using the pinned commonware train (`rust/Cargo.toml`) and
-`Bagging::ForwardFold`. An MMB is an append-only forest of perfect binary
-trees, like the older Merkle Mountain Range (MMR) it replaced in this spec,
-but without the MMR's constraint that peak heights strictly decrease: an MMB
-allows up to two consecutive peaks of the same height, so appending a leaf
-merges at most one pair of peaks and creates at most one new internal node.
-An MMR append can cascade up to `O(log N)` merges (whenever a run of
-same-height peaks all collapse at once, e.g. crossing a power-of-two leaf
-count) — MMB bounds that worst case to a constant, which matters for
-`kit commit`'s one-append-per-publish pattern. See
-`commonware-storage::merkle::mmb`'s module documentation and
-<https://arxiv.org/abs/2511.13582> for the full construction; kit uses only
-the base MMB structure with forward-fold bagging (what that paper calls
-F-MMB), not its "Pyramid" P-MMB bagging variant, which is not yet
-implemented in the pinned commonware release.
+The primitive is a Merkle Mountain Belt (MMB) over BLAKE3 with forward-fold
+peak bagging, defined byte for byte in §2. An MMB is an append-only forest of
+perfect binary trees, like a Merkle Mountain Range (MMR), but without the
+MMR's constraint that peak heights strictly decrease: an MMB allows up to two
+consecutive peaks of the same height, so appending a leaf merges at most one
+pair of peaks and creates at most one new internal node. An MMR append can
+cascade up to `O(log N)` merges (whenever a run of same-height peaks all
+collapse at once, e.g. crossing a power-of-two leaf count) — MMB bounds that
+worst case to a constant, which matters for `kit commit`'s
+one-append-per-publish pattern. <https://arxiv.org/abs/2511.13582> describes
+the construction; kit uses the base MMB structure with forward-fold bagging
+(what that paper calls F-MMB), not its "Pyramid" P-MMB bagging variant.
 
 ## 2. Wire format
 
-### 2.1 Digest
+This section defines the tree, its root and its inclusion proof completely.
+An implementation needs nothing else to produce or check them. `H(x)` is the
+32-byte BLAKE3 digest of `x`, `be64(x)` is `x` as 8 big-endian bytes, `||`
+is concatenation and `ilog2(x)` is `floor(log2(x))`.
 
-All node digests are 32-byte **BLAKE3** outputs, identical in length
-and primitive to kit's existing [`hash::Hash`](../../rust/crates/kit-core/src/hash.rs).
+### 2.1 Tree shape and node digests
 
-The MMB's hashing schedule is *not* the same as `hash::hash()`:
-commonware's `Hasher` trait injects each node's MMB position into the
-parent/leaf digest input (see commonware's `merkle::hasher` module).
-That domain separation is what binds a leaf digest to its position in
-the tree, and removing it would break inclusion proofs. Treat the
-MMB's internal hash schedule as opaque &mdash; consumers should only ever
-compare 32-byte digests, never reconstruct them.
-
-### 2.2 `InclusionProof`
-
-`InclusionProof` is the type alias
-
-```rust
-pub type InclusionProof =
-    commonware_storage::merkle::mmb::Proof<commonware_cryptography::blake3::Digest>;
-```
-
-This is `commonware_storage::merkle::proof::Proof<Family, Digest>` with
-`Family = mmb::Family` &mdash; the same generic proof type, wire shape, and
-codec the crate's MMR (`merkle::mmr::Proof`) used with `Family = mmr::Family`
-before this spec switched structures, so everything below besides the
-concrete `Family` (and therefore the peak/digest *content*, since MMB's
-forest topology differs from MMR's) is unchanged.
-
-Its public fields, normatively:
-
-| Field            | Type                | Meaning                                   |
-| ---------------- | ------------------- | ----------------------------------------- |
-| `leaves`         | `Location` (u64)    | Total leaf count of the MMB at proof time |
-| `inactive_peaks` | `usize`             | Number of leading peaks the proof commits to as inactive; always `0` in kit |
-| `digests`        | `Vec<Blake3Digest>` | Authentication path, fold-prefix layout   |
-
-kit has no inactivity floor: producers (`CommitHistory::root`,
-`CommitHistory::prove`) pass zero inactive peaks, so every proof kit
-emits has `inactive_peaks = 0`. A verifier MUST reject a proof whose
-`inactive_peaks` is nonzero. With commonware-storage 2026.11.0 this
-follows from the root computation rather than from a separate check:
-the decoder accepts any value, but a nonzero `inactive_peaks` adds
-`u64_be(inactive_peaks)` to the root preimage (commonware's
-`Hasher::root_with_folded_peaks`), so the reconstructed root can never
-equal a kit root computed with zero inactive peaks (§2.3), and
-`verify_inclusion` returns `false`.
-
-The `digests` layout is the **fold-based** layout documented in
-commonware-storage `merkle::proof`:
-
-1. If there are MMB peaks entirely *before* the proven range, the
-   first entry of `digests` is a single accumulator digest produced
-   by left-folding those peaks with `Hash(acc || peak)`. If no such
-   peaks exist (the proven leaf is in the tallest mountain), this
-   entry is **absent** &mdash; the list starts directly at step 2.
-2. The digests of peaks entirely *after* the proven range, in peak
-   iteration order (oldest-to-newest, i.e. non-increasing height &mdash;
-   ties are possible on an MMB, unlike the strictly-decreasing peak
-   heights an MMR guarantees).
-3. The sibling digests required to reconstruct the proven range's
-   own peak, in depth-first/forward-consumption order.
-
-One practical consequence of MMB's forest shape: the most recently
-appended leaf's proof is at most 2 digests regardless of how large the
-history grows (commonware-storage's own
-`mmb::proof::test_last_element_proof_size_is_two` pins this), versus an
-MMR proof for the newest leaf, which grows with `O(log N)`.
-
-The codec used to serialize `InclusionProof` over the wire is
-commonware-codec's `Write` / `Read` impls for `Proof`. In summary:
+The leaves are the commit hashes of the first-parent chain, root to tip. Leaf
+`i` (0-based) is the `i`-th commit. A history of `N` leaves is a sequence of
+`k = ilog2(N + 1)` perfect binary trees, the **mountains**, listed oldest
+first. An empty history (`N = 0`) has no mountain. Mountain `j`
+(`j = 0 .. k-1`) has height
 
 ```text
-InclusionProof ::= varint(leaves)
-                || varint(inactive_peaks)
-                || varint(digests.len())
+h_j = i + (((N + 1) >> i) & 1),   where i = k - 1 - j
+```
+
+and covers the next `2^h_j` leaves: mountain 0 starts at leaf 0, and each
+later mountain starts where the one before it ends. The mountains cover the
+leaves `0 .. N` exactly. Heights do not increase from one mountain to the
+next. The root node of a mountain is its **peak**.
+
+A node of height `h` that covers the leaves `a .. a + 2^h` has two children
+when `h > 0`: the left child covers `a .. a + 2^(h-1)` and the right child
+covers `a + 2^(h-1) .. a + 2^h`. Each node has a **position**:
+
+```text
+leaf (h = 0):      pos(a, 0) = 2a - ilog2(a + 1)
+inner (h > 0):     s = a + 2^h + 2^(h-1) - 2
+                   pos(a, h) = 2s - ilog2(s + 1) + 1
+```
+
+The position is the node's index in append order: each append adds a leaf
+and then at most one parent, and a parent's append is delayed so that no
+append adds more than one. Positions depend only on `a` and `h`, never on
+`N`, so a node keeps its position and digest as the history grows.
+
+Node digests bind the position:
+
+```text
+leaf digest  = H(be64(pos(a, 0)) || commit_hash[32])
+inner digest = H(be64(pos(a, h)) || left_digest[32] || right_digest[32])
+```
+
+Example, `N = 8` (three mountains of heights 2, 1 and 1; node positions in
+the tree):
+
+```text
+   Height
+     2        7
+            /   \
+     1     2     5      9      12
+          / \   / \    / \    /  \
+     0   0   1 3   4  6   8  10  11
+
+Leaf     0   1 2   3  4   5  6   7
+```
+
+### 2.2 Root
+
+The root is a 32-byte digest:
+
+```text
+root = H(u8(1) || u8(0) || be64(N) || fold(peak_0, ..., peak_{k-1}))
+fold(p0)              = p0
+fold(p0, p1, ..., pm) = H(fold(p0, ..., p_{m-1}) || pm)
+```
+
+The peaks are taken oldest first. The two leading bytes bind the tree family
+and the bagging policy: `u8(1)` is the MMB family tag (an MMR uses `u8(0)`)
+and `u8(0)` is the forward-fold bagging tag. A root therefore never equals
+the root of another family or bagging policy over the same peaks. For an
+empty history the fold term is absent and the root is
+`H(u8(1) || u8(0) || be64(0))`.
+
+Snapshot format version 1 (§4.2) stored roots under an earlier formula,
+`H(be64(N) || fold(peak digests))`, without the two tag bytes. That formula
+is retired. No producer emits it and no verifier accepts it.
+
+### 2.3 `InclusionProof`
+
+An inclusion proof shows that a commit hash is leaf `x` of a history of `N`
+leaves with a given root. It has three fields:
+
+| Field            | Encoding         | Meaning                                   |
+| ---------------- | ---------------- | ----------------------------------------- |
+| `leaves`         | `uvarint64`      | `N`, the leaf count at proof time         |
+| `inactive_peaks` | `uvarint64`      | Always `0`                                |
+| `digests`        | `Vec<[u8; 32]>`  | The digests below, in order               |
+
+The encoding follows the big-endian varint profile of SPEC-CONVENTIONS §3.1:
+
+```text
+InclusionProof ::= uvarint64(leaves)
+                || uvarint64(inactive_peaks)
+                || uvarint32(digests.len())
                 || digests.len() × digest32
 ```
 
-&mdash; where `varint` is the commonware-codec variable-length `u64` encoding
-and `digest32` is the raw 32 bytes of a BLAKE3 digest. Because kit
-always writes `inactive_peaks = 0`, that field is the single byte `0x00`
-immediately after the `leaves` varint. For example, a proof of position
-0 in a 2-leaf history encodes as `02 00 01` followed by one 32-byte
-digest (35 bytes). Kit does NOT re-frame this; consumers MUST use
-commonware-codec at the same pinned version (2026.11.0, pinned in
-`rust/Cargo.toml`).
+`inactive_peaks` is reserved for a structure with an inactivity floor, which
+kit does not have. A producer MUST write `0`, and a verifier MUST reject any
+other value.
 
-### 2.3 Root
+Let mountain `t` be the one that holds leaf `x`, with peak height `h_t`.
+`digests` holds, in this order:
 
-The MMB root is a 32-byte BLAKE3 digest computed as
+1. When `t > 0`, one digest: `fold(peak_0, ..., peak_{t-1})` (§2.2). When
+   `t = 0` this entry is absent.
+2. The peaks of the mountains after `t`, oldest first: `peak_{t+1}` to
+   `peak_{k-1}`.
+3. The `h_t` siblings on the path from leaf `x` up to `peak_t`: at each
+   inner node on the path, the digest of the child that does not hold `x`.
+   They are listed left to right by the leaves they cover. Equivalently: the
+   left siblings from the top of the path down, then the right siblings from
+   the bottom of the path up.
 
-```text
-root = Blake3(u8(1) || u8(0) || leaf_count_be_u64 || fold(peak_digests))
-```
+The digest count is therefore `[t > 0] + (k - 1 - t) + h_t`.
 
-The two leading bytes bind the tree family and the bagging policy:
-`u8(1)` is the MMB family tag (an MMR uses `u8(0)`) and `u8(0)` is the
-`Bagging::ForwardFold` tag. A root therefore never equals the root of
-another family or bagging policy over the same peaks.
+A verifier, given the proof bytes, a commit hash, a leaf index `x` and a
+trusted root, MUST:
 
-with `fold(p0, p1, …, pk) = Blake3(Blake3(… Blake3(p0 || p1) … ) || pk)`,
-peaks taken in oldest-to-newest (non-increasing height) order &mdash; the
-same fold formula an MMR root used, just over an MMB's peaks. For an
-**empty** MMB (no commits appended yet) the iteration is empty and the
-root degenerates to `Blake3(u8(1) || u8(0) || u64::to_be_bytes(0))`. This value is
-deterministic and well-defined; `kit-core::history::CommitHistory::open().root()`
-returns it. The formula is commonware's root with zero inactive peaks;
-a nonzero inactive-peak count would add a `u64_be(inactive_peaks)` term
-after the leaf count, which kit never uses (§2.2).
+1. Decode `leaves` and `inactive_peaks` and reject a nonzero
+   `inactive_peaks`.
+2. Reject `leaves = 0` and `x >= leaves`.
+3. Compute the digest count above from `leaves` and `x`, and reject a
+   decoded count that differs, before reading or allocating the digests.
+4. Reject input that does not end exactly after the last digest.
+5. Compute the leaf digest of the commit hash at `pos(x, 0)`, then combine it
+   with each sibling from the bottom of the path up, placing the sibling on
+   the side that its leaves lie on, at each inner node's position (§2.1).
+   The result is `peak_t`.
+6. Compute the root of §2.2 from `leaves` and the peak sequence
+   `[prefix] || peak_t || after-peaks`, where `[prefix]` is the step-1 digest
+   when present. Because `fold` is left-associative, folding the prefix digest
+   in place of `peak_0 .. peak_{t-1}` gives the same value.
+7. Accept only when that root equals the trusted root.
 
-Snapshot format version 1 (§4.2) stored roots under an earlier formula,
-`Blake3(leaf_count_be_u64 || fold(peak_digests))`, without the two tag
-bytes. That formula is retired. No producer emits it and no verifier
-accepts it.
+The most recently appended leaf's proof is at most 2 digests regardless of how
+large the history grows, versus an MMR proof for the newest leaf, which grows
+with `O(log N)`.
 
-kit pins commonware's peak-bagging policy to `Bagging::ForwardFold`
-for both producers (`CommitHistory::root` / `CommitHistory::prove`) and
-verifiers (`verify_inclusion`). This policy defines the specified peak order.
+For example, the proof of leaf 0 in a 2-leaf history encodes as `02 00 01`
+followed by one 32-byte digest (35 bytes): one mountain of height 1, no prefix
+or later peak, and the sibling leaf digest.
 
 ### 2.4 Position semantics
 
 A commit's `Position(n)` is its **0-based leaf index** &mdash; the value
-returned by `CommitHistory::append`. It is NOT the MMB's internal node
-position (commonware calls that `Position`; kit hides the distinction at
-the kit boundary by exposing only leaf indices). The first append on
+returned by `CommitHistory::append`. It is NOT the node position of §2.1;
+kit exposes only leaf indices. The first append on
 an empty history returns `Position(0)`; the *n*-th append returns
 `Position(n − 1)`. Positions are stable within a generation while its first-parent chain
 only extends. A rewrite establishes a different generation.
+
+### 2.5 Test vectors
+
+`rust/tests/golden/history/` pins the root for several leaf counts and the
+bytes of accepted and rejected inclusion proofs. Leaf `i` of every vector is
+`H(be64(i))`. `scripts/golden/history_ref.py` checks them from this section
+alone, and the Rust test `kit-core/tests/golden_history.rs` checks them
+against the implementation.
+
+> **Implementation note.** kit builds the tree with the MMB of
+> `commonware-storage` and encodes proofs with `commonware-codec`, at the
+> version pinned in `rust/Cargo.toml`. That library defines the same
+> construction. The vectors above catch a library release that changes it.
 
 ---
 
@@ -426,8 +459,8 @@ never silently wrong, whenever it is eventually re-read.
 
 The auxiliary namespace and descriptor are version 1. No native journal
 reader or executor bridge is supported. `CommitHistory` is an
-in-memory MMB used to construct canonical snapshots. Its `ForwardFold` bagging
-policy is a cryptographic format parameter shared by producers and verifiers.
+in-memory MMB used to construct canonical snapshots. Its forward-fold bagging
+(§2.2) is a cryptographic format parameter shared by producers and verifiers.
 
 No change to SPEC-OBJECTS, signing bytes, object IDs or frozen RPC messages is
 required. The feature remains opt-in. Builds without it still recognize pending
