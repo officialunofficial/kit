@@ -1,0 +1,8 @@
+{
+  "commit_hex": "fa312525b02b03632f7da16613c802685685ff385c3e80100051058d1c705d76",
+  "expect": "reject",
+  "index": 4,
+  "leaves": 8,
+  "reason": "the proof is checked against another leaf",
+  "root_hex": "b021e76b4942a067a347a1880b4821e49a1a0a11fd2176f710bdb33482b43b17"
+}

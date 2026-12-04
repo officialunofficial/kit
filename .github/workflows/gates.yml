@@ -181,6 +181,8 @@ jobs:
           failed=0
           bash scripts/check-spec-status.sh || failed=1
           python3 -I -B scripts/check-spec-magics.py || failed=1
+          python3 -I -B scripts/check-spec-vendor-refs.py || failed=1
+          bash scripts/test-check-spec-vendor-refs.sh || failed=1
           bash scripts/check-crypto-stack-version.sh || failed=1
           python3 -I -B scripts/check-dependency-versions.py || failed=1
           bash scripts/test-check-dependency-versions.sh || failed=1

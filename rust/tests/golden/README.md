@@ -28,6 +28,7 @@ Use its `--check` option to find stale digests.
 | `git-bridge` | SPEC-GIT-BRIDGE | `git_bridge_ref.py` |
 | `git-import` | SPEC-GIT-IMPORT | `git_bridge_ref.py` |
 | `grants` | SPEC-WRITE-GRANTS | `grants_ref.py` |
+| `history` | SPEC-HISTORY-PROOF | `history_ref.py` |
 | `http-objects` | SPEC-HTTP-OBJECTS, SPEC-DISCLOSURE | `http_objects_ref.py` |
 | `objects` | SPEC-OBJECTS, SPEC-SIGNING | `objects_ref.py` |
 | `pack-v2` | SPEC-PACKFILE, SPEC-DELTA | `pack_ref.py` |

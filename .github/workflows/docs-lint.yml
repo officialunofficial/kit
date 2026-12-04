@@ -7,6 +7,8 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'scripts/check-spec-status.sh'
+      - 'scripts/check-spec-vendor-refs.py'
+      - 'scripts/test-check-spec-vendor-refs.sh'
       - 'scripts/check-doc-paths.sh'
       - 'scripts/check-writing.sh'
       - 'scripts/check-writing-patterns.txt'
@@ -16,6 +18,8 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'scripts/check-spec-status.sh'
+      - 'scripts/check-spec-vendor-refs.py'
+      - 'scripts/test-check-spec-vendor-refs.sh'
       - 'scripts/check-doc-paths.sh'
       - 'scripts/check-writing.sh'
       - 'scripts/check-writing-patterns.txt'
@@ -33,6 +37,12 @@ jobs:
 
       - name: Check every docs/specs/SPEC-*.md has a recognized status
         run: bash scripts/check-spec-status.sh
+        shell: bash
+
+      - name: Check that specs name no library outside an implementation note
+        run: |
+          python3 -I -B scripts/check-spec-vendor-refs.py
+          bash scripts/test-check-spec-vendor-refs.sh
         shell: bash
 
       - name: Check that doc paths resolve

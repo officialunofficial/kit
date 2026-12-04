@@ -1,0 +1,7 @@
+{
+  "commit_hex": "71e0a99173564931c0b8acc52d2685a8e39c64dc52e3d02390fdac2a12b155cb",
+  "expect": "accept",
+  "index": 0,
+  "leaves": 100,
+  "root_hex": "d118640030363d924a08f4345aa8a0ad1418964edc34f54b0d6cb06e9f5b10d3"
+}

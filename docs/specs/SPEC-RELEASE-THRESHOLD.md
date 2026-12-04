@@ -29,8 +29,7 @@ GitHub Actions OIDC; the release-tag signature is one person.
 
 For a project that wants N maintainers to co-sign a release without
 each one having to publish a separate signature, BLS12-381 threshold
-signatures over the [`commonware-cryptography`](https://docs.rs/commonware-cryptography)
-crate provide:
+signatures (the ciphersuite of §3.6) provide:
 
 - N shares dealt by a trusted dealer (implemented) or DKG-generated (not
   yet implemented &mdash; §2.2). M-of-N partial signatures recover a single
@@ -68,10 +67,14 @@ end-to-end (§5) are the one piece not yet built.
 
 ### 2.1 Trusted dealer
 
-A single party (the project lead, in practice) runs
-`kit_attest::bls_threshold_trusted_dealer(rng, n)` and hands each
-maintainer their `Share`, plus the cohort's public `Sharing<MinSig>`
-(which every holder also keeps a copy of for partial-verification).
+A single party (the project lead, in practice) picks a random secret
+scalar and a random polynomial `p` of degree `t - 1` over the BLS12-381
+scalar field with `p(0)` equal to that secret. Holder `i` (0-based, `i < n`)
+receives the secret share `p(i + 1)`. The evaluation point is `i + 1`, never
+`i`, because `p(0)` is the secret. The dealer also publishes the cohort's
+public polynomial commitment, the coefficients of `p` multiplied by the G2
+generator, which every holder keeps to check partial signatures. Its
+constant term is the cohort public key of §3.3.
 
 Trust assumptions of the trusted dealer:
 
@@ -80,8 +83,9 @@ Trust assumptions of the trusted dealer:
    M-1 maintainers.
 2. Share distribution to maintainers happens over a confidential
    channel (HSM-backed envelope, encrypted handoff over Signal, etc.).
-3. The fault model is `N3f1` (commonware's `Faults` trait): quorum =
-   ceil(2n/3). At n=4 this gives 3-of-4; at n=7, 5-of-7.
+3. The fault model tolerates `f = floor((n - 1) / 3)` faulty holders
+   (`n >= 3f + 1`, written `N3f1` below). The threshold is the quorum
+   `t = n - f`. At n=4 this gives 3-of-4; at n=6, 5-of-6; at n=7, 5-of-7.
 
 The dealer assumption is **explicitly time-bounded**: it holds for the
 window between key generation and the first DKG resharing.
@@ -91,9 +95,9 @@ future deal that doesn't match the published key is rejected.
 
 ### 2.2 DKG
 
-`commonware-cryptography::bls12381::dkg` provides the
-distributed-key-generation protocol. No single party ever sees the
-unsplit secret. The DKG ceremony reuses every piece of the
+A distributed key generation (DKG) protocol produces the same kind of
+sharing as §2.1 without any single party ever seeing the unsplit secret.
+The DKG ceremony reuses every piece of the
 signer/verifier machinery (`ThresholdSigner`, `aggregate`, `verify`)
 because the only thing that changes is how shares are produced.
 
@@ -107,24 +111,30 @@ is compatible with both ceremonies.
 
 ### 3.1 Partial signature (in-flight, holder → aggregator)
 
-A `PartialSignature<MinSig>` per `commonware-cryptography`:
+A holder's partial signature is its index and its signature share, the
+BLS signature of the message under its secret share `p(i + 1)`:
 
 ```text
 +---------------------+------------------------------+
-| index: Participant  | value: V::Signature (G1)     |
+| index               | signature share              |
 | (4 bytes, u32 BE)   | (48 bytes, G1 compressed)    |
 +---------------------+------------------------------+
 ```
 
-Total: 52 bytes on the wire. `kit_attest::bls_threshold` ships this
-via the `commonware_codec::Encode` impl on `PartialSignature`; the
-release-party ceremony CLI wraps it in a thin JSON envelope for
-human-friendly coordination-channel transport.
+Total: 52 bytes on the wire. The release-party ceremony CLI wraps it in a
+thin JSON envelope for human-friendly coordination-channel transport. The
+aggregator recovers the signature of §3.2 from any `t` partial signatures
+with distinct indices by Lagrange interpolation at 0 over the evaluation
+points `i + 1`.
+
+> **Implementation note.** A BLS library's own encoding of a partial
+> signature can differ from this layout. `commonware-cryptography`, for
+> example, writes the index as a varint. An implementation writes the
+> layout above.
 
 ### 3.2 Aggregated signature (on-disk, in DSSE envelope)
 
-A `V::Signature` per `commonware-cryptography`, with the MinSig
-variant:
+The recovered signature is one G1 point (the `MinSig` variant, §3.5):
 
 ```text
 +----------------------------------+
@@ -138,7 +148,7 @@ variant:
 
 ### 3.3 Aggregated public key
 
-A `V::Public` per `commonware-cryptography`:
+The cohort public key is one G2 point, `p(0)` times the G2 generator:
 
 ```text
 +----------------------------------+
@@ -195,9 +205,15 @@ Ulas map), and the proof-of-possession scheme (`POP_`, which requires
 each participating key to have a separately-verified proof of
 possession before it may contribute to an aggregate &mdash; closing the
 rogue-key attack that plain BLS aggregation is vulnerable to without
-one). This is a real, standard IETF ciphersuite; it is not a kit- or
-commonware-specific construction, and any BLS12-381 implementation
-conforming to that draft and RFC 9380 can be checked against it.
+one). This is a real, standard IETF ciphersuite; it is not a kit-specific
+construction, and any BLS12-381 implementation conforming to that draft and
+RFC 9380 can be checked against it.
+
+G1 and G2 points use the compressed serialization of that draft (48 and 96
+bytes, with the compression, infinity and sign flags in the three high bits
+of the first byte). A decoder MUST reject a point that is not on the curve,
+not in the prime-order subgroup, or not in canonical form. A public key MUST
+NOT be the identity point (the draft's `KeyValidate`).
 
 ---
 
@@ -215,13 +231,13 @@ Given:
 The verifier:
 
 1. Reject if `aggregate_pubkey.len() != 96`.
-2. Decode `aggregate_pubkey` as a G2 point (commonware
-   `V::Public::decode`); reject on decode failure.
+2. Decode `aggregate_pubkey` as a G2 point (§3.6) and run `KeyValidate`;
+   reject on failure.
 3. Reject if `signature.len() != 48`.
-4. Decode `signature` as a G1 point; reject on decode failure.
-5. Run `ops::verify_message::<MinSig>(&pk, None, pae, &sig)` &mdash;
-   the single BLS verify of `pae` against the hash-to-curve of §3.6. The
-   internal computation is one optimal-ate pairing check.
+4. Decode `signature` as a G1 point (§3.6); reject on decode failure.
+5. Run the draft's `CoreVerify(pk, pae, signature)` with the ciphersuite of
+   §3.6: the single BLS verify of `pae` against its hash to G1. The
+   computation is one pairing check.
 
 Failure of any step is fatal: the verifier MUST NOT accept the
 signature. Pass/fail is binary; there is no per-share verdict at the
@@ -249,8 +265,8 @@ release-party deal --maintainers alice,bob,carol,dave \
 
 Output:
 
-- `cohort.json` &mdash; the cohort `Sharing<MinSig>` (public polynomial,
-  mode, total) and the keyid (`bls12381-thr:<hex>`). Public; committed
+- `cohort.json` &mdash; the cohort's public polynomial commitment, threshold
+  and total (§2.1) and the keyid (`bls12381-thr:<hex>`). Public; committed
   to the repo and pinned in trust-roots TOML.
 - Four encrypted share files, one per maintainer, transported out of
   band via Signal / age / SSH-wrapped. The keystore backend defines
@@ -319,8 +335,8 @@ identifier `ALGORITHM_BLS12381_THRESHOLD = 5` stays reserved in
 
 | Invariant | Enforced by |
 |---|---|
-| No single maintainer can produce a valid release signature | M-of-N threshold with quorum = ceil(2n/3) under the `N3f1` fault model (§1, §2.1) |
-| Verifiers check exactly one signature against exactly one public key, with a binary verdict | single `verify_message::<MinSig>` pairing check; any step failure is fatal, no per-share verdict at the aggregated layer (§4) |
+| No single maintainer can produce a valid release signature | M-of-N threshold with quorum `n - floor((n - 1) / 3)` under the `N3f1` fault model (§1, §2.1) |
+| Verifiers check exactly one signature against exactly one public key, with a binary verdict | single `CoreVerify` pairing check; any step failure is fatal, no per-share verdict at the aggregated layer (§4) |
 | Malformed key or signature bytes never reach the pairing | fixed sizes (96-byte G2 key, 48-byte G1 signature) and point-decode rejection, verifier steps 1–4 (§3.2, §3.3, §4) |
 | A release signature covers exactly one DSSE PAE | the verify of `pae` in §4 step 5; the PAE binds the payload type |
 | The DSSE `keyid` resolves to the intended cohort key, not an attacker-supplied one | trust-root registry maps `bls12381-thr:<hex>` to pinned public-key bytes (§3.3, §4) |

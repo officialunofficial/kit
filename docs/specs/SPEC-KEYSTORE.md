@@ -767,9 +767,8 @@ Requirements:
 
 ### 6.4 Windows backend (removed)
 
-Windows is not a supported kit target (see
-`docs/INVARIANTS.md`): the Commonware library that kit builds on states
-that Windows is not a supported target. The `backend-windows-credential`
+Windows is not a supported kit target. `docs/INVARIANTS.md` records
+why. The `backend-windows-credential`
 feature, the `WindowsCredentialManager` `BackendKind` variant, and the Windows
 Credential Manager implementation described in this section were
 removed rather than shipped untested. `"windows-credential"` is now an

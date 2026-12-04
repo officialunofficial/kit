@@ -1,0 +1,8 @@
+{
+  "commit_hex": "8a3e7873284773a1ef13b3bc75a0ef23725afc5b17cd07f4be99e66e1e5d022f",
+  "expect": "reject",
+  "index": 4,
+  "leaves": 8,
+  "reason": "one digest too few",
+  "root_hex": "b021e76b4942a067a347a1880b4821e49a1a0a11fd2176f710bdb33482b43b17"
+}
