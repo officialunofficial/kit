@@ -20,7 +20,7 @@ expect() {
     local want=$1 name=$2 text=$3 got
     rm -rf "$work/specs"
     mkdir -p "$work/specs"
-    printf '%s\n' "$text" >"$work/specs/SPEC-TEST.md"
+    printf '%s\n' "$text" >"$work/specs/case.md"
     if python3 -I -B "$root/scripts/check-spec-vendor-refs.py" "$work/specs" >"$work/out" 2>&1; then
         got=pass
     else
