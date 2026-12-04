@@ -108,7 +108,7 @@ kit-transport-ssh = { path = "../crates/kit-transport-ssh" }
 [dev-dependencies]
 criterion = { version = "0.8.2", default-features = false, features = ["plotters", "cargo_bench_support", "html_reports"] }
 sha1 = "0.11.0"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 blake2 = "0.11.0"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc"] }
 k256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }

@@ -30,9 +30,9 @@ tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 http-body = "1.1.0"
 http = "1.5.0"
-hyper = { version = "1.12.0", default-features = false, features = ["client", "http1"] }
+hyper = { version = "1.13.0", default-features = false, features = ["client", "http1"] }
 bytes = "1.12.2"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 hmac = "0.13.0"
 md-5 = "0.11.0"
 hex = "0.4.3"
