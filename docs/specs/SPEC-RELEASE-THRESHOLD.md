@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers and integrators producing or verifying kit release-party threshold signatures
 ---
 
-# SPEC-RELEASE-THRESHOLD &mdash; BLS12-381 threshold signatures for kit releases
+# SPEC-RELEASE-THRESHOLD: BLS12-381 threshold signatures for kit releases
 
 Status: **Draft**. This repository does not implement this
 specification &mdash; see §6. The document fixes the wire bytes and the

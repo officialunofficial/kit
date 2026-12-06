@@ -5,7 +5,7 @@ status: stable-normative
 audience: implementers of gc/recovery and reviewers of object pruning
 ---
 
-# SPEC-GC &mdash; garbage-collection retention roots and recovery
+# SPEC-GC: garbage-collection retention roots and recovery
 
 Status: **Normative** for kit v1; **implemented** (see below). See
 SPEC-CONVENTIONS §2 for the maturity/bindingness status vocabulary this

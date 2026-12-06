@@ -5,7 +5,7 @@ status: stable-normative
 audience: authors and reviewers of any docs/specs/SPEC-*.md document
 ---
 
-# SPEC-CONVENTIONS &mdash; shared vocabulary for the SPEC-*.md corpus
+# SPEC-CONVENTIONS: shared vocabulary for the SPEC-*.md corpus
 
 Status: **Normative** for how every other `docs/specs/SPEC-*.md`
 document is written and read. This document does not itself specify
@@ -43,15 +43,8 @@ Two independent axes, written as a single hyphenated token
 | Bindingness | `normative` | Peers/implementations that don't conform are non-conformant &mdash; cross-process or cross-repo interop depends on this document. |
 | | `advisory` | Describes local, non-exchanged behavior (for example, a reconstructible cache file no other peer ever reads); an implementation MAY diverge without breaking interop, though it still shouldn't. |
 
-Bare `draft` or `stable` (no bindingness suffix) is permitted where a
-document predates this convention or bindingness genuinely doesn't
-apply (for example, this document itself). New or heavily-revised specs
-SHOULD use the full `<maturity>-<bindingness>` form.
-
-Some existing `SPEC-*.md` documents in this corpus predate this
-convention and use ad hoc status strings. That is a known,
-non-urgent inconsistency &mdash; retrofitting them is left as a documentation
-cleanup, not a normative requirement of this section.
+Every `SPEC-*.md` document MUST use the full `<maturity>-<bindingness>`
+form. `scripts/check-spec-status.sh` rejects any other value.
 
 ### 2.2 Versioning
 

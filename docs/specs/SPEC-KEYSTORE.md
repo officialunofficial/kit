@@ -5,7 +5,7 @@ status: stable-normative
 audience: implementers and reviewers of the `kit-keystore` crate, its CLI surface (`kit key`), and the keystore-backed commit and attestation signers
 ---
 
-# SPEC-KEYSTORE &mdash; kit signing-key keystore
+# SPEC-KEYSTORE: kit signing-key keystore
 
 Status: **Normative** for `kit-keystore` behavior. This file does not
 specify wire formats; it specifies the keystore vault abstraction inside

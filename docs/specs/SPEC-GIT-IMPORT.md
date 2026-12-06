@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of the git→kit import bridge and its verifiers
 ---
 
-# SPEC-GIT-IMPORT &mdash; importer-signed git→kit translation (v1)
+# SPEC-GIT-IMPORT: importer-signed git→kit translation (v1)
 
 Status: **Normative** for the git→kit import direction.
 Scope: the mapping from git objects to kit v1 objects under the

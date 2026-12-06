@@ -72,6 +72,7 @@ ci-scripts:
     #!/usr/bin/env bash
     set -euo pipefail
     bash scripts/check-spec-status.sh
+    bash scripts/test-check-spec-status.sh
     python3 -I -B scripts/check-spec-magics.py
     bash scripts/check-crypto-stack-version.sh
     python3 -I -B scripts/check-dependency-versions.py

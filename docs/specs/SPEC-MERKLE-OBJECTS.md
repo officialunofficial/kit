@@ -5,7 +5,7 @@ status: stable-normative
 audience: implementers of compatible kit object stores
 ---
 
-# SPEC-MERKLE-OBJECTS &mdash; merkelized Tree and ChunkedBlob identity
+# SPEC-MERKLE-OBJECTS: merkelized Tree and ChunkedBlob identity
 
 Status: **Normative** for kit v1.
 Scope: the Binary Merkle Tree construction used to compute `Tree` and

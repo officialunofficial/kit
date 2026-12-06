@@ -5,7 +5,7 @@ status: stable-normative
 audience: integrators implementing a kit external signer or a kit serve peer
 ---
 
-# SPEC-RPC &mdash; kit cross-system wire protocol v1
+# SPEC-RPC: kit cross-system wire protocol v1
 
 kit speaks to processes outside its address space &mdash; external signers
 running as subprocesses, and remote `kit serve` instances reached

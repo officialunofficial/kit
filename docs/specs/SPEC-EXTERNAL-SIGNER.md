@@ -1,11 +1,11 @@
 ---
 spec: SPEC-EXTERNAL-SIGNER
 version: 1
-status: draft
+status: draft-normative
 audience: integrators shipping a signer for a platform kit does not ship natively (HSM, Secure Enclave, TPM, WebAuthn, KMS)
 ---
 
-# SPEC-EXTERNAL-SIGNER &mdash; kit external signer protocol v1
+# SPEC-EXTERNAL-SIGNER: kit external signer protocol v1
 
 The wire contract between the kit host process and a user-supplied
 external signer binary. Implementations that follow this spec are

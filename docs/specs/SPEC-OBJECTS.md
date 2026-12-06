@@ -1,11 +1,11 @@
 ---
 spec: SPEC-OBJECTS
 version: 1
-status: stable
+status: stable-normative
 audience: implementers of compatible tools producing or consuming kit on-disk objects
 ---
 
-# SPEC-OBJECTS &mdash; kit v1 on-disk object format
+# SPEC-OBJECTS: kit v1 on-disk object format
 
 Status: **Normative** for kit v1.
 Scope: `.kit/objects/` content and the byte layout of every object type.

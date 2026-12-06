@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of patch application (`kit apply`, `kit am`)
 ---
 
-# SPEC-PATCH &mdash; applying patches and patch mails
+# SPEC-PATCH: applying patches and patch mails
 
 Status: **Draft, normative** for `kit apply` and `kit am`. A patch is
 local input, never a signed object, and is not exchanged by the kit

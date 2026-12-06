@@ -1,11 +1,11 @@
 ---
 spec: SPEC-DELTA
 version: 1
-status: stable
+status: stable-normative
 audience: implementers of compatible packfile readers and writers
 ---
 
-# SPEC-DELTA &mdash; kit v1 delta instruction format
+# SPEC-DELTA: kit v1 delta instruction format
 
 Status: **Normative** for kit v1.
 Scope: the byte layout of the delta instruction stream referenced by

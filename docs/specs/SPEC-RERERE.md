@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of local conflict-resolution reuse
 ---
 
-# SPEC-RERERE &mdash; recorded conflict resolutions
+# SPEC-RERERE: recorded conflict resolutions
 
 Status: **Draft, normative** for the local resolution cache. Local-only;
 not exchanged between peers. See SPEC-CONVENTIONS §2.

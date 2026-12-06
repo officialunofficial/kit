@@ -5,7 +5,7 @@ status: stable-normative
 audience: implementers of compatible ref stores and transports
 ---
 
-# SPEC-REFS &mdash; kit v1 ref wire format and semantics
+# SPEC-REFS: kit v1 ref wire format and semantics
 
 Status: **Normative** and **Stable** for kit v1 &mdash; the wire format,
 namespace layout, and CAS semantics below are settled and backed by

@@ -5,7 +5,7 @@ status: stable-normative
 audience: sparse-checkout transport and cache implementers
 ---
 
-# SPEC-SPARSE-CHECKOUT — canonical tree witnesses
+# SPEC-SPARSE-CHECKOUT: canonical tree witnesses
 
 ## 1. Trust boundary
 

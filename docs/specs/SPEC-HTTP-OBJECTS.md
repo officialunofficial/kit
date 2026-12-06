@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of HTTP object servers, caches, browsers, and disclosure verifiers
 ---
 
-# SPEC-HTTP-OBJECTS &mdash; HTTP object serving and proofs
+# SPEC-HTTP-OBJECTS: HTTP object serving and proofs
 
 Status: **Draft, normative.** The contract is pinned by the golden vectors;
 HTTP adapters and the span verifier follow later.

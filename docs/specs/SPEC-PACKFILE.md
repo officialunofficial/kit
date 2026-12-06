@@ -1,11 +1,11 @@
 ---
 spec: SPEC-PACKFILE
 version: 2
-status: stable
+status: stable-normative
 audience: implementers of compatible packfile readers and writers; transport implementers
 ---
 
-# SPEC-PACKFILE &mdash; kit packfile format (v1 + v2)
+# SPEC-PACKFILE: kit packfile format (v1 + v2)
 
 Status: **Normative** for kit v1 and v2.
 Scope: the byte layout of a `.kit`-produced packfile, used for
