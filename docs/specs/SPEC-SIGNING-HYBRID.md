@@ -72,31 +72,38 @@ context parameter uses `domain` as the context.
 
 ## 4. Algorithm registry
 
-Sizes follow FIPS 204 and RFC 8032.
+Sizes follow FIPS 204, SEC 1 (compressed point) and RFC 8032.
 
 | `alg` | Name | Key bytes | Signature bytes | Note |
 |---|---|---|---|---|
 | `0x01` | Ed25519 | 32 | 64 | Version 1 only. |
-| `0x02` | Ed25519 + ML-DSA-65 | 32 + 1952 | 64 + 3309 | General purpose hybrid. |
-| `0x03` | ECDSA P-384 + ML-DSA-87 | 49 + 2592 | 96 + 4627 | Matches CNSA 2.0 ML-DSA-87 and the P-384 stopgap. |
+| `0x02` | ECDSA P-384 + ML-DSA-87 | 49 + 2592 | 96 + 4627 | The first hybrid. Highest NIST category for both components. |
 
 Key and signature fields concatenate the components in the order shown.
-The identity payload limit (4 KiB) holds the largest key here.
+The identity payload limit (4 KiB) holds the key. The P-384 signature is
+the 96-byte `r || s` form. A later registry row needs its own review.
+
+Kit does not target national security systems. The choice of ML-DSA-87 and
+P-384 is for one uniform, high strength level, not for a compliance regime.
 
 ## 5. Keys
 
 A signing key for a hybrid algorithm is a set of component keys. The
 keystore (SPEC-KEYSTORE) already tags records with an algorithm id, so new
-ids add to it. A platform key store that exposes only P-256, such as a
-secure enclave, cannot hold a hybrid key. Such a key keeps signing under
-version 1 until the platform adds a post-quantum algorithm.
+ids add to it.
+
+A platform key store may hold ML-DSA keys but not P-384 keys. Then the
+P-384 component stays in software and the ML-DSA component stays in
+hardware. The signer MUST NOT drop a component to fit the platform. A
+platform key that cannot hold a hybrid key keeps signing under version 1
+until it can.
 
 ## 6. Test plan
 
 | Invariant | Test that must exist first |
 |---|---|
 | HS-1 | `formats_stay_readable.rs` keeps every version 1 vector. A hybrid object next to them does not change a v1 id. |
-| HS-2 | Sign under `0x02`, flip `alg` to `0x03`, verify fails. |
+
 | HS-3 | For each hybrid: corrupt one component, then the other, then drop one. All fail. |
 | HS-4 | Unknown `alg`, unknown schema version, `alg = 0x01` in version 2: all rejected. |
 | HS-5 | A declared length that disagrees with the registry fails before allocation. A fuzz target covers the parser. |
@@ -108,10 +115,10 @@ independent reference check before the status moves to normative.
 
 ## 7. Open questions
 
-1. Which rows ship first? `0x03` matches the NSA end state. `0x02` is
-   smaller and has wider library support.
-2. Should version 2 also change `author` identity kinds, or only `signer`?
-3. How does a repository that already holds version 1 history add a hybrid
+1. Should version 2 also change `author` identity kinds, or only `signer`?
+2. How does a repository that already holds version 1 history add a hybrid
    key: a new signer, a rotation statement, or both?
-4. Do release attestations (SPEC-ATTESTATIONS) take the same registry? They
+3. Do release attestations (SPEC-ATTESTATIONS) take the same registry? They
    already carry an algorithm field, so the change there is additive.
+4. When does a version 1 signature stop being accepted for new objects in a
+   repository that has a hybrid signer?
