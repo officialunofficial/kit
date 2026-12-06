@@ -1,7 +1,7 @@
 ---
 spec: SPEC-SIGNING-HYBRID
 version: 0
-status: draft
+status: draft-normative
 audience: implementers of kit signers and verifiers; reviewers of the signature format
 ---
 
