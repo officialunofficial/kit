@@ -20,7 +20,7 @@ expect() {
     local want=$1 name=$2 line=$3 got
     rm -rf "$work/specs"
     mkdir -p "$work/specs"
-    printf -- '---\nspec: SPEC-CASE\n%s\n---\n\n# SPEC-CASE: case\n' "$line" >"$work/specs/SPEC-CASE.md"
+    printf -- '---\nspec: SPEC-OBJECTS\n%s\n---\n\n# SPEC-OBJECTS: case\n' "$line" >"$work/specs/SPEC-OBJECTS.md"
     if bash "$root/scripts/check-spec-status.sh" "$work/specs" >"$work/out" 2>&1; then
         got=pass
     else
