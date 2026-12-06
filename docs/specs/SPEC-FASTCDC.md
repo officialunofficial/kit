@@ -1,11 +1,11 @@
 ---
 spec: SPEC-FASTCDC
 version: 2
-status: stable
+status: stable-normative
 audience: implementers of compatible chunkers; anyone reproducing chunked_blob hashes across producers
 ---
 
-# SPEC-FASTCDC &mdash; kit v1 content-defined chunking
+# SPEC-FASTCDC: kit v1 content-defined chunking
 
 Status: **Normative** for kit v1 (content-defined chunking of large
 files). §11 specifies FastCDC v2, the chunker that new repositories

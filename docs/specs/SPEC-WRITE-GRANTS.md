@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of kit.transport.v1 servers that restrict writes or serve private repositories, of the ssh and enc serve paths, and of clients, wallets and CLIs that issue, store or present grants
 ---
 
-# SPEC-WRITE-GRANTS &mdash; namespace owners delegate repository writes and reads
+# SPEC-WRITE-GRANTS: namespace owners delegate repository writes and reads
 
 Status: **Draft**. The grant, epoch, visibility and URL token statement
 codecs and the header encoding (`kit_attest::grant`, feature `grants`), the

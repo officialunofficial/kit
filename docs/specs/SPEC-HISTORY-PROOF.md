@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of first-parent ancestry proofs and local history recovery
 ---
 
-# SPEC-HISTORY-PROOF — first-parent ancestry snapshots
+# SPEC-HISTORY-PROOF: first-parent ancestry snapshots
 
 Normative for the opt-in `history-mmr` feature (the feature and directory
 names predate this document's move to a Merkle Mountain **Belt**; they are

@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of repository layout, discovery, and gc
 ---
 
-# SPEC-WORKTREE &mdash; linked working trees
+# SPEC-WORKTREE: linked working trees
 
 Status: **Normative** for the state/locking/discovery model specified
 here; **Draft** because §5 lists what this document leaves out.

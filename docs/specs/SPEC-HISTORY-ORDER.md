@@ -5,7 +5,7 @@ status: draft-normative
 audience: server history continuation issuance/redemption, embedder page walkers, and implementers of kit-core::history_order
 ---
 
-# SPEC-HISTORY-ORDER &mdash; bounded timestamp/discovery all-parent traversal
+# SPEC-HISTORY-ORDER: bounded timestamp/discovery all-parent traversal
 
 Status: **Draft-normative** for kit v1. Server and embedder
 implementations that page all-parent history across stateless

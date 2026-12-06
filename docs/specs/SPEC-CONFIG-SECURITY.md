@@ -1,11 +1,11 @@
 ---
 spec: SPEC-CONFIG-SECURITY
 version: 1
-status: normative
+status: stable-normative
 audience: config-key authors, config.rs reviewers, transport authors
 ---
 
-# SPEC-CONFIG-SECURITY &mdash; repo-vs-user config trust split
+# SPEC-CONFIG-SECURITY: repo-vs-user config trust split
 
 Status: **Normative.** Companion to `docs/THREAT-MODEL.md` §4 and
 `docs/specs/SPEC-KEYSTORE.md` §8.2. Audience: anyone adding a new config

@@ -1,8 +1,8 @@
 # kit specifications
 
 The authoritative wire-format, on-disk, and subsystem specifications.
-Each spec carries its own `status` (stable / normative / draft) in its
-front matter.
+Each spec carries its own `status` in its front matter: `draft` or
+`stable`, then `normative` or `advisory` (SPEC-CONVENTIONS §2.1).
 
 [FORMAL.md](../FORMAL.md) maps spec clauses to the formal models and
 proofs that check them, with each result's bounds.
