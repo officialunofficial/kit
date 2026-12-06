@@ -1,0 +1,45 @@
+name: "Bench: kit vs git"
+
+# Temporary: runs scripts/bench-vs-git.sh on the v0.12.0 release tag for the
+# performance page. Remove before merge.
+
+on:
+  push:
+    branches:
+      - claude/project-thread-7hxyni
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: bench (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check out the release tag
+        run: git checkout -q v0.12.0 && git status --porcelain && git describe --tags
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-prefix: bench-vs-git-ubuntu
+          protoc: "false"
+      - name: Install hyperfine
+        run: sudo apt-get update -q && sudo apt-get install -y -q hyperfine
+      - name: Build the release
+        working-directory: rust
+        run: cargo build --release --locked -p kit-bin --bin kit
+      - name: Bench
+        run: |
+          scripts/bench-vs-git.sh rust/target/release/kit bench-results/run1 | tee bench-1.log
+          python3 - bench-results/run1 <<'PY'
+          import glob, json, os, sys
+          for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))):
+              for r in json.load(open(path))["results"]:
+                  t = r.get("summary", {}).get("time_wall_clock", r)
+                  print("EXACT", os.path.basename(path)[:-5], r.get("command", "")[:60], repr(t["mean"]), repr(t["stddev"]), len(r.get("times", [])))
+          PY
+          cat bench-results/run1/sizes.txt
+          lscpu | head -20; df -T "${TMPDIR:-/tmp}"; uname -a; rustc --version
