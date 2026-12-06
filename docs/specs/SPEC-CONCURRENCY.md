@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of any lock-taking kit-core/kit-bin code path; reviewers of concurrency-sensitive changes
 ---
 
-# SPEC-CONCURRENCY &mdash; the total kit lock order
+# SPEC-CONCURRENCY: the total kit lock order
 
 Status: **Normative** for lock naming, location, and acquisition order.
 **Draft** because §3.1 documents an open coordination gap this document

@@ -7,6 +7,7 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'scripts/check-spec-status.sh'
+      - 'scripts/test-check-spec-status.sh'
       - 'scripts/check-spec-vendor-refs.py'
       - 'scripts/test-check-spec-vendor-refs.sh'
       - 'scripts/check-doc-paths.sh'
@@ -22,6 +23,7 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'scripts/check-spec-status.sh'
+      - 'scripts/test-check-spec-status.sh'
       - 'scripts/check-spec-vendor-refs.py'
       - 'scripts/test-check-spec-vendor-refs.sh'
       - 'scripts/check-doc-paths.sh'
@@ -47,7 +49,9 @@ jobs:
           fetch-depth: 0
 
       - name: Check every docs/specs/SPEC-*.md has a recognized status
-        run: bash scripts/check-spec-status.sh
+        run: |
+          bash scripts/check-spec-status.sh
+          bash scripts/test-check-spec-status.sh
         shell: bash
 
       - name: Check that specs name no library outside an implementation note

@@ -5,7 +5,7 @@ status: stable-normative
 audience: implementers of compatible transport clients and servers
 ---
 
-# SPEC-TRANSPORT &mdash; kit v1 transport protocols
+# SPEC-TRANSPORT: kit v1 transport protocols
 
 kit talks to remote stores through a small set of pluggable
 transports (memory, file, Connect, S3, SSH). All implement the same

@@ -1,11 +1,11 @@
 ---
 spec: SPEC-ATTESTATIONS
 version: 1
-status: draft
+status: draft-normative
 audience: implementers and integrators producing or verifying native kit attestations (in-toto v1 + DSSE)
 ---
 
-# SPEC-ATTESTATIONS &mdash; kit v1 attestation format
+# SPEC-ATTESTATIONS: kit v1 attestation format
 
 Status: **Draft**. This document defines a native attestation primitive
 for kit: the on-disk layout, the wire envelope, the signing contract,

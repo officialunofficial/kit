@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of a kit disclosure-bundle or closure-profile verifier (any language)
 ---
 
-# SPEC-DISCLOSURE &mdash; partial-disclosure bundle and closure-profile verification
+# SPEC-DISCLOSURE: partial-disclosure bundle and closure-profile verification
 
 Status: **Draft, normative.** The wire format and verification algorithm
 below are pinned by the golden vectors in §6, §7.6, and §8.3 and are not expected to

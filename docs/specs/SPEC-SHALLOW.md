@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of shallow clone, fetch depth and the commands that walk history
 ---
 
-# SPEC-SHALLOW &mdash; shallow clone and the history boundary
+# SPEC-SHALLOW: shallow clone and the history boundary
 
 Status: **Draft, normative.** Every step of §11 is in the tree: `kit clone
 --depth`, the fetch flags, the push rule of §7 and the behavior of §6. The

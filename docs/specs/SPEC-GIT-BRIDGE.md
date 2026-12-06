@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of the kit→git export bridge and its verifiers
 ---
 
-# SPEC-GIT-BRIDGE &mdash; deterministic kit→git translation (v1)
+# SPEC-GIT-BRIDGE: deterministic kit→git translation (v1)
 
 Status: **Normative** for the kit→git export direction.
 Scope: the byte-level mapping from kit v1 objects (SPEC-OBJECTS) to

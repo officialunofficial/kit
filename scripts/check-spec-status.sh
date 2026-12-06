@@ -4,22 +4,21 @@
 # Fail if any docs/specs/SPEC-*.md file is missing a `status:` frontmatter
 # field, or the value isn't a recognized token from SPEC-CONVENTIONS.md §2.1's
 # `<maturity>-<bindingness>` vocabulary (maturity: draft|stable; bindingness:
-# normative|advisory; either axis alone is also accepted per §2.1's "bare
-# draft/stable... is permitted" carve-out, plus the bindingness-only forms a
-# few pre-convention specs already use).
+# normative|advisory). Both axes are required: a status with one axis reads
+# as the other axis being unknown, and the site shows the status as given.
 #
 # WHY: a SPEC-*.md file with no status line (or a typo'd one) silently
 # defeats the maturity signal readers rely on to know whether a doc is safe
-# to build against — see.
+# to build against.
 
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-spec_dir="${repo_root}/docs/specs"
+spec_dir="${1:-${repo_root}/docs/specs}"
 
-# Recognized tokens: bare maturity, bare bindingness, or the hyphenated
-# combined form. Keep in sync with SPEC-CONVENTIONS.md §2.1.
-status_re='^(draft|stable|normative|advisory|draft-normative|draft-advisory|stable-normative|stable-advisory)$'
+# Recognized tokens: the hyphenated combined form only. Keep in sync with
+# SPEC-CONVENTIONS.md §2.1.
+status_re='^(draft|stable)-(normative|advisory)$'
 
 fail=0
 

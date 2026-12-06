@@ -5,7 +5,7 @@ status: stable-normative
 audience: implementers of durable local staging state
 ---
 
-# SPEC-INDEX &mdash; kit repo-local index file
+# SPEC-INDEX: kit repo-local index file
 
 Status: **Stable, normative** for durable local staging state. Local-only;
 not exchanged between peers. See SPEC-CONVENTIONS §2.

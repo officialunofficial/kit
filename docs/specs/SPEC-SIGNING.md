@@ -5,7 +5,7 @@ status: stable-normative
 audience: implementers of compatible commit/remix signers and verifiers
 ---
 
-# SPEC-SIGNING &mdash; kit v1 signature domains
+# SPEC-SIGNING: kit v1 signature domains
 
 Status: **Normative** for kit v1. See SPEC-CONVENTIONS §1 for the
 RFC 2119/8174 boilerplate this document's MUST/SHOULD language relies

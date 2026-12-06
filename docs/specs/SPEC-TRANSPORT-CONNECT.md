@@ -5,7 +5,7 @@ status: draft-normative
 audience: implementers of kit.transport.v1 Connect servers and clients (any server, the native CLI transport)
 ---
 
-# SPEC-TRANSPORT-CONNECT &mdash; kit.transport.v1, the canonical Connect remote protocol
+# SPEC-TRANSPORT-CONNECT: kit.transport.v1, the canonical Connect remote protocol
 
 Status: **Draft**, version 2. Version 1 defined a single-repository
 service: one deployment served one repository, and a valid auth v2
