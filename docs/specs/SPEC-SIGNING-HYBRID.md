@@ -83,9 +83,6 @@ Key and signature fields concatenate the components in the order shown.
 The identity payload limit (4 KiB) holds the key. The P-384 signature is
 the 96-byte `r || s` form. A later registry row needs its own review.
 
-Kit does not target national security systems. The choice of ML-DSA-87 and
-P-384 is for one uniform, high strength level, not for a compliance regime.
-
 ## 5. Keys
 
 A signing key for a hybrid algorithm is a set of component keys. The
