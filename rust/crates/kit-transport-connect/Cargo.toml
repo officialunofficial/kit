@@ -67,7 +67,7 @@ hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "http2"
 hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "http2", "tls12", "ring"] }
 pin-project-lite = "0.2.19"
 tower-service = "0.3.3"
-http = "1.5.0"
+http = "1.6.0"
 http-body-util = "0.1.5"
 bytes = "1.12.2"
 futures = "0.3.34"
