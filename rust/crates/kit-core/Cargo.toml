@@ -148,7 +148,7 @@ fault-injection = []
 # Additive on top of the plain `[dependencies]` entry above; never enabled
 # outside test builds.
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "hazmat"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # Native-only: cross-check `merkle.rs` against the canonical
 # `commonware_storage::bmt`. Both must give the same roots and proof bytes.
 commonware-storage = { workspace = true }

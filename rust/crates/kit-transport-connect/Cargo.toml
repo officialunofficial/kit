@@ -93,7 +93,7 @@ rustls = { version = "0.23.46", features = ["ring"] }
 
 [dev-dependencies]
 kit-test-util = { path = "../kit-test-util" }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 kit-transport-memory = { version = "=0.12.0", path = "../kit-transport-memory" }
 # `tests/connect_streaming*.rs`: a loopback server over a file remote, and
 # a full disk injected under the fetch's spool.

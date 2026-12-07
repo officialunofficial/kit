@@ -74,7 +74,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 # 1.7976931348623158e308) overflow to infinity and are wrongly refused.
 # Cargo feature unification turns it on for every serde_json user in a
 # build that includes kit-attest (parsing only: no API change).
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # Re-used directly so signer_repo_key + verify can talk to the SAME dalek
 # version kit-core::sign already pulls in. We inherit the same default-
 # features = false + alloc posture so the dep graph does not widen.
