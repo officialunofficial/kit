@@ -1,8 +1,7 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-04 (Fri): main green, no open PRs. Nothing to do. No Monday steps.",
+  "last_findings": "2026-12-07 (Mon): main green. Dependabot 361/362 failed policy checks; bundled into PR 363 (rustls held at 0.23.46, issue opened for ring deprecation), merge on next run after CI. PR 359 is human-pushed, skipped. Commonware unchanged. cargo audit/outdated not installed.",
   "lessons": [
-    "Force-push to a PR branch is denied in this environment; use update_pull_request_branch, or open a replacement PR from a new branch.",
     "commonwarexyz/monorepo is not readable through the GitHub tools; fetch its releases page with WebFetch instead.",
     "Replacing a conflicted PR: rebase locally, push a new branch, open a new PR, comment and close the old one. Do not cite PR numbers in the new PR body (AGENTS.md).",
     "get_job_logs needs return_content=true and tail_lines; the mutation job log tail shows only cleanup, so read the uploaded mutants report artifact instead.",
@@ -21,6 +20,7 @@
     "PRs still show mergeable unknown after update_pull_request_branch for many minutes; one run cannot both update and merge, so merge on the next run.",
     "kit-ci-pr and kit-connect-pr start only on a maintainer /gcbrun comment (action_required until then); do not post it, and do not treat it as a failure to fix.",
     "A cargo test --workspace debug build can fill the disk (50G target); set CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 and rm -rf rust/target when full.",
-    "The main ruleset requires only Rust CI gate and Gates CI gate; Cloud Build checks are not required by it. gh pr merge fails (GraphQL 403); merging via REST PUT /pulls/N/merge was denied by the auto-mode classifier on 2026-12-02, so do not retry it."
+    "The main ruleset requires only Rust CI gate and Gates CI gate; Cloud Build checks are not required by it. gh pr merge fails (GraphQL 403); merging via REST PUT /pulls/N/merge was denied by the auto-mode classifier on 2026-12-02, so do not retry it.",
+    "cargo-audit and cargo-outdated are not installed here; Dependabot cargo PRs touch only Cargo.lock so the dependency-version check fails, bump the Cargo.toml lower bounds too."
   ]
 }
