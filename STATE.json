@@ -1,8 +1,7 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-07 (Mon): main green. Dependabot 361/362 failed policy checks; bundled into PR 363 (rustls held at 0.23.46, issue opened for ring deprecation), merge on next run after CI. PR 359 is human-pushed, skipped. Commonware unchanged. cargo audit/outdated not installed.",
+  "last_findings": "2026-12-07 (Mon): main green but supply failing on new serde_json advisories. PR 363 bundles Dependabot 361/362 plus serde_json 1.0.157; all checks green and clean at 68ed6a07, but gh pr merge fails (GraphQL 403) so it awaits a manual merge. rustls held at 0.23.46 (issue 364). PR 359 human-pushed, skipped. Commonware unchanged. cargo audit/outdated not installed.",
   "lessons": [
-    "commonwarexyz/monorepo is not readable through the GitHub tools; fetch its releases page with WebFetch instead.",
     "Replacing a conflicted PR: rebase locally, push a new branch, open a new PR, comment and close the old one. Do not cite PR numbers in the new PR body (AGENTS.md).",
     "get_job_logs needs return_content=true and tail_lines; the mutation job log tail shows only cleanup, so read the uploaded mutants report artifact instead.",
     "Nightly formal run time grew 63 min to over 4 h; a cancelled run at exactly the timeout means a timeout, not a user cancel.",
@@ -21,6 +20,7 @@
     "kit-ci-pr and kit-connect-pr start only on a maintainer /gcbrun comment (action_required until then); do not post it, and do not treat it as a failure to fix.",
     "A cargo test --workspace debug build can fill the disk (50G target); set CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 and rm -rf rust/target when full.",
     "The main ruleset requires only Rust CI gate and Gates CI gate; Cloud Build checks are not required by it. gh pr merge fails (GraphQL 403); merging via REST PUT /pulls/N/merge was denied by the auto-mode classifier on 2026-12-02, so do not retry it.",
-    "cargo-audit and cargo-outdated are not installed here; Dependabot cargo PRs touch only Cargo.lock so the dependency-version check fails, bump the Cargo.toml lower bounds too."
+    "cargo-audit and cargo-outdated are not installed here; Dependabot cargo PRs touch only Cargo.lock so the dependency-version check fails, bump the Cargo.toml lower bounds too.",
+    "A new RustSec advisory can turn supply red on main and every PR overnight; read the supply job log for the advisory and bump the crate with cargo update -p plus the Cargo.toml lower bounds."
   ]
 }
