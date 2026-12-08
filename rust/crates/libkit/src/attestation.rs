@@ -95,8 +95,10 @@ pub enum Error {
     /// The predicate file is larger than [`MAX_PREDICATE_BYTES`].
     #[error("predicate file '{0}' exceeds {MAX_PREDICATE_BYTES}-byte cap")]
     PredicateTooLarge(String),
-    /// The predicate is not a JSON object in the canonical form.
-    #[error("--predicate-file must contain a JCS-canonical JSON object")]
+    /// The predicate is not a JSON object.
+    #[error(
+        "--predicate-file must contain a JSON object (canonicalized to RFC 8785 JCS before signing)"
+    )]
     PredicateNotObject,
     /// The statement cannot be built.
     #[error("statement: {0}")]
@@ -358,7 +360,15 @@ pub fn create(
     }
 
     let predicate = match request.predicate_file.as_deref() {
-        Some(path) => read_predicate(path)?,
+        Some(path) => {
+            let raw = read_predicate(path)?;
+            kit_attest::jcs::canonicalize_predicate_jcs(&raw).map_err(|e| match e {
+                kit_attest::Error::PredicateMustBeJsonObject
+                | kit_attest::Error::PredicateNotJsonObject
+                | kit_attest::Error::PredicateNotUtf8 => Error::PredicateNotObject,
+                other => Error::Statement(other),
+            })?
+        }
         None => b"{}".to_vec(),
     };
     let predicate_type = request

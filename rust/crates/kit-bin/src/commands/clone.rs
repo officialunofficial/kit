@@ -99,6 +99,14 @@ pub fn run(args: &[String]) -> u8 {
         Ok(name) => name,
         Err(code) => return code,
     };
+    if let Ok(libkit::transfer::Scheme::File(path)) = libkit::transfer::scheme(url)
+        && !is_valid_file_remote(std::path::Path::new(path))
+    {
+        return emit_err(
+            &format!("not a kit repository or remote store: '{path}'"),
+            exit::NOINPUT,
+        );
+    }
     let target: PathBuf = match opts.dir.as_deref() {
         Some(d) => PathBuf::from(d),
         None => PathBuf::from(derive_dir_from_url(url)),
@@ -368,6 +376,21 @@ fn clone_init_exit_code(error: &kit_sync::CloneInitError) -> u8 {
 /// The values of a depth flag: from 1 to 2^31 - 1 (SPEC-SHALLOW §8.2).
 pub(super) fn depth_parser() -> clap::builder::RangedI64ValueParser<u32> {
     clap::value_parser!(u32).range(1..=i64::from(kit_core::shallow::MAX_DEPTH))
+}
+
+fn is_valid_file_remote(path: &std::path::Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    if path.join("refs").is_dir()
+        || path.join("packs").is_dir()
+        || path.join("objects").is_dir()
+        || path.join("format").is_file()
+    {
+        return true;
+    }
+    let dot_kit = path.join(kit_core::store::KIT_DIR);
+    dot_kit.is_dir() && (dot_kit.join("format").is_file() || dot_kit.join("objects").is_dir())
 }
 
 fn derive_dir_from_url(url: &str) -> String {
