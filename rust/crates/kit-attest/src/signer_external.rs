@@ -1486,6 +1486,32 @@ mod tests {
     }
 
     #[test]
+    fn stderr_join_waits_for_a_thread_that_finishes_before_the_deadline() {
+        let handle = thread::spawn(|| {
+            thread::sleep(Duration::from_millis(100));
+            vec![1, 2, 3]
+        });
+        assert_eq!(
+            join_until_deadline(handle, Instant::now() + Duration::from_secs(30)),
+            Some(Ok(vec![1, 2, 3]))
+        );
+    }
+
+    #[test]
+    fn stderr_join_times_out_on_a_blocked_thread() {
+        let (tx, rx) = mpsc::channel::<()>();
+        let handle = thread::spawn(move || {
+            let _ = rx.recv();
+            Vec::new()
+        });
+        assert_eq!(
+            join_until_deadline(handle, Instant::now() + Duration::from_millis(50)),
+            None
+        );
+        drop(tx);
+    }
+
+    #[test]
     fn handshake_accepts_the_exact_advertised_payload_limit() {
         let mut hello = compatible_hello();
         hello
