@@ -1963,9 +1963,9 @@ impl Transport for FileTransport {
                     if let Some(rel) = full_map.strip_prefix(&prefix_slash)
                         && existing.insert(rel.to_owned())
                     {
-                        let node_hash =
-                            self.local_repo
-                                .synthesize_packmap(&self.root, &full_map, tip)?;
+                        let node_hash = self
+                            .local_repo
+                            .synthesize_packmap(&self.root, &full_map, tip)?;
                         out.push(Ref {
                             name: rel.to_owned(),
                             hash: Some(node_hash),
