@@ -156,7 +156,7 @@ fn write_jcs_f64(out: &mut String, value: f64) -> Result<(), Error> {
         out.push('0');
         return Ok(());
     }
-    let magnitude = if value < 0.0 {
+    let magnitude = if value.is_sign_negative() {
         out.push('-');
         -value
     } else {
@@ -505,10 +505,13 @@ mod tests {
     }
 
     #[test]
-    fn canonicalize_predicate_signs_negative_fractions() {
-        let input = br#"{"a": -4.5, "b": -1e-7, "c": -1e+21}"#;
+    fn canonicalize_predicate_formats_signed_fractions() {
+        let input = br#"{"a": -4.5, "b": -1e-7, "c": -1e+21, "d": 0.5, "e": -0.5}"#;
         let got = String::from_utf8(canonicalize_predicate_jcs(input).unwrap()).unwrap();
-        assert_eq!(got, "{\"a\":-4.5,\"b\":-1e-7,\"c\":-1e+21}");
+        assert_eq!(
+            got,
+            "{\"a\":-4.5,\"b\":-1e-7,\"c\":-1e+21,\"d\":0.5,\"e\":-0.5}"
+        );
     }
 
     #[test]
