@@ -33,6 +33,7 @@ proofs that check them, with each result's bounds.
 - [SPEC-RPC](SPEC-RPC.md) &mdash; shared stdio protobuf framing for subprocess protocols.
 - [SPEC-SHALLOW](SPEC-SHALLOW.md) &mdash; draft design of shallow clone: the hash-anchored history boundary, `.kit/shallow`, and the window request.
 - [SPEC-SIGNING](SPEC-SIGNING.md) &mdash; commit / remix / tag signing hashes and verification.
+- [SPEC-SIGNING-HYBRID](SPEC-SIGNING-HYBRID.md) &mdash; draft: hybrid post-quantum signatures for commits, remixes and tags.
 - [SPEC-SPARSE-CHECKOUT](SPEC-SPARSE-CHECKOUT.md) &mdash; verifiable server-side sparse checkout over HTTP/S3.
 - [SPEC-TRANSPORT](SPEC-TRANSPORT.md) &mdash; transport verbs and wire protocols (file, SSH, HTTP via SPEC-TRANSPORT-CONNECT, S3, memory).
 - [SPEC-TRANSPORT-CONNECT](SPEC-TRANSPORT-CONNECT.md) &mdash; draft `kit.transport.v1` Connect service, the canonical remote protocol for `kit+https` remotes.
