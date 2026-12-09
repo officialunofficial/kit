@@ -505,6 +505,13 @@ mod tests {
     }
 
     #[test]
+    fn canonicalize_predicate_signs_negative_fractions() {
+        let input = br#"{"a": -4.5, "b": -1e-7, "c": -1e+21}"#;
+        let got = String::from_utf8(canonicalize_predicate_jcs(input).unwrap()).unwrap();
+        assert_eq!(got, "{\"a\":-4.5,\"b\":-1e-7,\"c\":-1e+21}");
+    }
+
+    #[test]
     fn canonicalize_predicate_rejects_non_objects_and_invalid_inputs() {
         assert!(matches!(
             canonicalize_predicate_jcs(b"[1, 2, 3]"),
