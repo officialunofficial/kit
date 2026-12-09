@@ -104,6 +104,13 @@ pub fn run(args: &[String]) -> u8 {
         Err(e) => return emit_err(&format!("{e}"), exit::CONFIG_ERROR),
     };
 
+    if key_path.starts_with(layout.common_dir()) && !layout.common_dir().is_dir() {
+        return emit_err(
+            "not a kit repository (no .kit directory found); run 'kit init' first, or set an external signing_key path in user config",
+            exit::NOINPUT,
+        );
+    }
+
     match algorithm {
         Algorithm::Ed25519 => run_ed25519(&key_path, parsed.force, parsed.print_pubkey),
         Algorithm::Secp256k1 => run_secp256k1(&key_path, parsed.force, parsed.print_pubkey),
