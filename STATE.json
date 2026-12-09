@@ -1,8 +1,7 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-09 (Wed): main push 21:04 on 12-08 failed supply (RUSTSEC-2026-0649 serde_json), clippy (single-char names in kit-attest jcs.rs) and fmt (kit-transport-file); PR 366 fixes all three, merge pending green CI. PRs 365 and 363 branches updated (were mergeable unknown); 359 draft docs left open. Merging via gh/REST remains denied from here.",
+  "last_findings": "2026-12-09 (Wed): main red (Gates, Rust at af2f31ea; mutation testing 12-08). A person pushed to PRs 363, 365, 366 within 24h and 366 targets the lint gates and serde_json, so skipped all. No action taken.",
   "lessons": [
-    "Nightly formal run time grew 63 min to over 4 h; a cancelled run at exactly the timeout means a timeout, not a user cancel.",
     "A mutants miss on a perf index that keeps output identical needs tests that assert the index internals; rebasing a PR branch locally makes the push non-fast-forward, so cherry-pick the fix onto the PR head and call update_pull_request_branch.",
     "A setup-step failure from a download 503 is an infra flake; rerun_failed_jobs via actions_run_trigger instead of changing code.",
     "Run cargo fmt from rust/, not the repo root; the root has no workspace and fails silently in a chained command. Per-crate clippy without features finds dead code that --all-features hides.",
@@ -21,6 +20,7 @@
     "cargo-audit and cargo-outdated are not installed here; Dependabot cargo PRs touch only Cargo.lock so the dependency-version check fails, bump the Cargo.toml lower bounds too.",
     "A new RustSec advisory can turn supply red on main and every PR overnight; read the supply job log for the advisory and bump the crate with cargo update -p plus the Cargo.toml lower bounds.",
     "Mutation job log lists MISSED lines via gh api actions/jobs/ID/logs; artifact zip downloads are blocked by the proxy. PUT pulls/N/ccr/auto_merge was also denied by the classifier, so a bot-opened green PR cannot be merged from here.",
-    "Commit-message check fails on headers over 72 chars; run scripts/check-commit-messages.py before the first push, not after opening the PR."
+    "Commit-message check fails on headers over 72 chars; run scripts/check-commit-messages.py before the first push, not after opening the PR.",
+    "When a person is pushing to the open PRs within minutes of the run, they own the main failure too; check PR titles before diagnosing and leave it."
   ]
 }
