@@ -69,6 +69,157 @@ pub fn encode(value: &Value) -> Result<String, Error> {
     Ok(out)
 }
 
+/// Parse a JSON object predicate and canonicalise it per RFC 8785 (JCS).
+///
+/// Accepts arbitrary valid JSON objects (including pretty-printed,
+/// newline-terminated, and unsorted-key JSON), recursively sorts all
+/// object keys by UTF-16 code unit order (RFC 8785 §3.2.3), formats
+/// numbers per RFC 8785 §3.2.2.3, and emits compact UTF-8 JSON bytes
+/// with no insignificant whitespace or trailing newline.
+///
+/// # Errors
+///
+/// * [`Error::PredicateNotUtf8`] if `bytes` is not valid UTF-8.
+/// * [`Error::PredicateNotJsonObject`] if `bytes` is not valid JSON, if
+///   the top-level value is not a JSON object, or if any number is
+///   non-finite.
+pub fn canonicalize_predicate_jcs(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let text = core::str::from_utf8(bytes).map_err(|_| Error::PredicateNotUtf8)?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(text).map_err(|_| Error::PredicateNotJsonObject)?;
+    if !parsed.is_object() {
+        return Err(Error::PredicateNotJsonObject);
+    }
+    let mut out = String::with_capacity(bytes.len());
+    write_serde_value_jcs(&mut out, &parsed)?;
+    Ok(out.into_bytes())
+}
+
+fn write_serde_value_jcs(out: &mut String, v: &serde_json::Value) -> Result<(), Error> {
+    match v {
+        serde_json::Value::Null => out.push_str("null"),
+        serde_json::Value::Bool(true) => out.push_str("true"),
+        serde_json::Value::Bool(false) => out.push_str("false"),
+        serde_json::Value::Number(n) => write_jcs_number(out, n)?,
+        serde_json::Value::String(s) => write_string(out, s),
+        serde_json::Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                write_serde_value_jcs(out, item)?;
+            }
+            out.push(']');
+        }
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(&String, &serde_json::Value)> = map.iter().collect();
+            // RFC 8785 §3.2.3: sort object keys by UTF-16 code units.
+            entries.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+            out.push('{');
+            for (i, (k, val)) in entries.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                write_string(out, k);
+                out.push(':');
+                write_serde_value_jcs(out, val)?;
+            }
+            out.push('}');
+        }
+    }
+    Ok(())
+}
+
+/// Format a JSON number per RFC 8785 §3.2.2.3 (ECMAScript `Number::toString`).
+fn write_jcs_number(out: &mut String, n: &serde_json::Number) -> Result<(), Error> {
+    if let Some(u) = n.as_u64() {
+        let _ = write!(out, "{u}");
+        return Ok(());
+    }
+    if let Some(i) = n.as_i64() {
+        let _ = write!(out, "{i}");
+        return Ok(());
+    }
+    let Some(f) = n.as_f64() else {
+        return Err(Error::PredicateNotJsonObject);
+    };
+    write_jcs_f64(out, f)
+}
+
+/// Format an IEEE-754 `f64` per ECMA-262 §7.1.12.1 / RFC 8785 §3.2.2.3.
+fn write_jcs_f64(out: &mut String, f: f64) -> Result<(), Error> {
+    if !f.is_finite() {
+        return Err(Error::PredicateNotJsonObject);
+    }
+    if f == 0.0 {
+        out.push('0');
+        return Ok(());
+    }
+    let v = if f < 0.0 {
+        out.push('-');
+        -f
+    } else {
+        f
+    };
+
+    // Rust's `{:e}` emits the shortest round-trip decimal significand and
+    // base-10 exponent (e.g. "1.5e0", "1e21", "1e-7").
+    let sci = format!("{v:e}");
+    let Some((mantissa, exp_str)) = sci.split_once('e') else {
+        return Err(Error::PredicateNotJsonObject);
+    };
+    let exp: i32 = exp_str.parse().map_err(|_| Error::PredicateNotJsonObject)?;
+
+    let mut digits = String::with_capacity(mantissa.len());
+    for ch in mantissa.chars() {
+        if ch != '.' {
+            digits.push(ch);
+        }
+    }
+    while digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+    }
+
+    let k = i32::try_from(digits.len()).map_err(|_| Error::PredicateNotJsonObject)?;
+    let n = exp + 1;
+
+    if k <= n && n <= 21 {
+        out.push_str(&digits);
+        for _ in 0..(n - k) {
+            out.push('0');
+        }
+    } else if 0 < n && n <= 21 {
+        let split = usize::try_from(n).map_err(|_| Error::PredicateNotJsonObject)?;
+        out.push_str(&digits[..split]);
+        out.push('.');
+        out.push_str(&digits[split..]);
+    } else if -6 < n && n <= 0 {
+        out.push_str("0.");
+        for _ in 0..(-n) {
+            out.push('0');
+        }
+        out.push_str(&digits);
+    } else {
+        if k == 1 {
+            out.push_str(&digits);
+        } else {
+            out.push_str(&digits[..1]);
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        out.push('e');
+        let e = n - 1;
+        if e >= 0 {
+            out.push('+');
+            let _ = write!(out, "{e}");
+        } else {
+            let _ = write!(out, "{e}");
+        }
+    }
+    Ok(())
+}
+
 fn write_value(out: &mut String, v: &Value) -> Result<(), Error> {
     match v {
         Value::Null => out.push_str("null"),
@@ -304,5 +455,76 @@ mod tests {
              \"predicateType\":\"https://slsa.dev/provenance/v1\",\
              \"subject\":[{\"digest\":{\"blake3\":\"deadbeef\"},\"name\":\"commit\"}]}"
         );
+    }
+
+    #[test]
+    fn canonicalize_predicate_sorts_keys_strips_whitespace_and_newline() {
+        let input = b"{\n  \"z\": 1,\n  \"a\": {\n    \"d\": true,\n    \"b\": [3, 2, 1]\n  }\n}\n";
+        let got = canonicalize_predicate_jcs(input).unwrap();
+        assert_eq!(
+            String::from_utf8(got).unwrap(),
+            "{\"a\":{\"b\":[3,2,1],\"d\":true},\"z\":1}"
+        );
+    }
+
+    #[test]
+    fn canonicalize_predicate_sorts_keys_by_utf16_code_units() {
+        // RFC 8785 §3.2.3: U+1F600 (surrogate pair 0xD83D 0xDE00) sorts BEFORE
+        // U+E000 (0xE000) in UTF-16 code-unit order, even though U+E000 < U+1F600
+        // in UTF-8 / Unicode scalar value order.
+        let input = "{\"\\uE000\":1,\"\u{1F600}\":2,\"a\":3}".as_bytes();
+        let got = canonicalize_predicate_jcs(input).unwrap();
+        assert_eq!(
+            String::from_utf8(got).unwrap(),
+            "{\"a\":3,\"\u{1F600}\":2,\"\u{E000}\":1}"
+        );
+    }
+
+    #[test]
+    fn canonicalize_predicate_formats_numbers_per_rfc8785() {
+        let input = br#"{
+            "neg_zero": -0.0,
+            "zero": 0.0,
+            "int": -42,
+            "big_uint": 18446744073709551615,
+            "e20": 1e+20,
+            "e21": 1e+21,
+            "em6": 1e-6,
+            "em7": 1e-7,
+            "frac": 4.50,
+            "sci": 1E30,
+            "small": 0.000000000000000000000000001
+        }"#;
+        let got = String::from_utf8(canonicalize_predicate_jcs(input).unwrap()).unwrap();
+        assert_eq!(
+            got,
+            "{\"big_uint\":18446744073709551615,\"e20\":100000000000000000000,\"e21\":1e+21,\
+             \"em6\":0.000001,\"em7\":1e-7,\"frac\":4.5,\"int\":-42,\"neg_zero\":0,\
+             \"sci\":1e+30,\"small\":1e-27,\"zero\":0}"
+        );
+    }
+
+    #[test]
+    fn canonicalize_predicate_rejects_non_objects_and_invalid_inputs() {
+        assert!(matches!(
+            canonicalize_predicate_jcs(b"[1, 2, 3]"),
+            Err(Error::PredicateNotJsonObject)
+        ));
+        assert!(matches!(
+            canonicalize_predicate_jcs(b"\"hello\""),
+            Err(Error::PredicateNotJsonObject)
+        ));
+        assert!(matches!(
+            canonicalize_predicate_jcs(b"42"),
+            Err(Error::PredicateNotJsonObject)
+        ));
+        assert!(matches!(
+            canonicalize_predicate_jcs(b"{not json}"),
+            Err(Error::PredicateNotJsonObject)
+        ));
+        assert!(matches!(
+            canonicalize_predicate_jcs(&[0xff, 0xfe]),
+            Err(Error::PredicateNotUtf8)
+        ));
     }
 }

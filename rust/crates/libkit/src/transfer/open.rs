@@ -170,6 +170,32 @@ fn unsupported(url: &str, feature: &str) -> Error {
     ))
 }
 
+/// Resolve a `kit+file://<path>` root. If `<path>` is a populated Kit worktree
+/// containing a `.kit/` repository store with local refs (and `<path>` is not
+/// itself a bare remote store with `refs/` or `packs/`), resolve to
+/// `<path>/.kit`. Otherwise keep `<path>` as-is (bare remote store, `.kit`
+/// directory, or empty `kit init` / new target for `kit push`).
+#[cfg(feature = "transport-file")]
+fn resolve_file_remote_root(path: &std::path::Path) -> std::path::PathBuf {
+    let dot_kit = path.join(kit_core::store::KIT_DIR);
+    let has_local_refs = |sub: &str| {
+        std::fs::read_dir(dot_kit.join(sub))
+            .ok()
+            .and_then(|mut it| it.next())
+            .is_some()
+    };
+    if dot_kit.is_dir()
+        && !path.join("refs").exists()
+        && !path.join("packs").exists()
+        && (dot_kit.join("format").is_file() || dot_kit.join("objects").is_dir())
+        && (has_local_refs("refs/heads") || has_local_refs("refs/tags"))
+    {
+        dot_kit
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Open the transport that `url` names. A Connect URL opens with the bearer
 /// token of the environment and without a request signer.
 ///
@@ -188,7 +214,7 @@ pub fn open(url: &str, cfg: &Config) -> Result<Arc<dyn Transport>, Error> {
     match scheme(url)? {
         #[cfg(feature = "transport-file")]
         Scheme::File(path) => Ok(Arc::new(kit_transport_file::FileTransport::new(
-            std::path::Path::new(path),
+            resolve_file_remote_root(std::path::Path::new(path)),
         ))),
         #[cfg(not(feature = "transport-file"))]
         Scheme::File(_) => Err(unsupported(url, "transport-file")),
@@ -449,5 +475,30 @@ mod tests {
         ] {
             assert!(matches!(scheme(url), Err(Error::MalformedUrl(_))), "{url}");
         }
+    }
+
+    #[cfg(feature = "transport-file")]
+    #[test]
+    fn resolve_file_remote_root_auto_discovers_worktree_dot_kit() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+
+        // Empty directory stays as-is (preserves `kit push` to new remote).
+        assert_eq!(resolve_file_remote_root(root), root);
+
+        // Unpopulated `.kit` (no local branch/tag refs yet) stays as-is so
+        // `kit push kit+file://<init-dir>` still writes transport layout at root.
+        let dot_kit = root.join(".kit");
+        std::fs::create_dir_all(dot_kit.join("refs/heads")).unwrap();
+        std::fs::write(dot_kit.join("format"), b"1\n").unwrap();
+        assert_eq!(resolve_file_remote_root(root), root);
+
+        // Populated worktree with a branch ref under `.kit/refs/heads/` resolves to `<root>/.kit`.
+        std::fs::write(dot_kit.join("refs/heads/main"), b"00\n").unwrap();
+        assert_eq!(resolve_file_remote_root(root), dot_kit);
+
+        // Bare remote with `refs/` at root stays as-is even if `.kit/` exists.
+        std::fs::create_dir_all(root.join("refs")).unwrap();
+        assert_eq!(resolve_file_remote_root(root), root);
     }
 }

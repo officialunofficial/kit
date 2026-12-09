@@ -317,6 +317,32 @@ fn a_predicate_file_sets_the_statement_predicate() {
 }
 
 #[test]
+fn a_pretty_printed_unsorted_predicate_file_is_canonicalized_to_jcs() {
+    let (dir, layout, _root, tip) = repo();
+    write_key(dir.path(), ".kit/keys/default.key", &SEED);
+    let predicate = dir.path().join("predicate.json");
+    std::fs::write(
+        &predicate,
+        b"{\n  \"zebra\": 1.0,\n  \"alpha\": {\n    \"b\": true,\n    \"a\": -0.0\n  }\n}\n",
+    )
+    .unwrap();
+    let request = Request {
+        predicate_type: Some("https://example.com/p/v1".to_owned()),
+        predicate_file: Some(predicate),
+        ..Request::default()
+    };
+    let created = create(&layout, dir.path(), &request).unwrap();
+    let bytes = std::fs::read(&created.path).unwrap();
+    let env = libkit::attest::envelope::decode(&bytes).unwrap();
+    let payload_str = std::str::from_utf8(&env.payload).unwrap();
+    assert!(
+        payload_str.contains("\"predicate\":{\"alpha\":{\"a\":0,\"b\":true},\"zebra\":1}"),
+        "expected JCS-canonical predicate in statement, got: {payload_str}"
+    );
+    assert!(attestation::verify_commit(&layout, &tip, &trusting(SEED)).unwrap()[0].is_verified());
+}
+
+#[test]
 fn a_predicate_that_is_not_an_object_is_refused() {
     let (dir, layout, _root, _tip) = repo();
     write_key(dir.path(), ".kit/keys/default.key", &SEED);

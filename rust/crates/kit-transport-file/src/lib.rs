@@ -165,7 +165,8 @@ use kit_core::protocol::{
     Transport, TransportError, TransportResult, saturating_usize,
 };
 use kit_core::refs::{
-    REF_FILE_MAX_BYTES, Ref, decode_ref_wire, encode_ref_wire, validate_ref_name,
+    BRANCH_REF_PREFIX, PACKMAP_REF_PREFIX, REF_FILE_MAX_BYTES, Ref, TAG_REF_PREFIX,
+    TAGMAP_REF_PREFIX, decode_ref_wire, encode_ref_wire, validate_ref_name,
     validate_ref_name_grammar, validate_ref_prefix,
 };
 
@@ -499,6 +500,9 @@ pub struct FileTransport {
     repo_gate: RwLock<()>,
     /// Mirrors the stripe locks within a single process.
     stripe_gates: Box<[Mutex<()>]>,
+    /// Read-only in-memory cache for synthesizing packmaps/packs when
+    /// `root` is a local Kit worktree store (`.kit/`).
+    local_repo: local_repo::LocalRepoCache,
 }
 
 /// Canonicalize `path`, or — if it does not exist yet — canonicalize its
@@ -539,6 +543,7 @@ impl FileTransport {
             root: root.into(),
             repo_gate: RwLock::new(()),
             stripe_gates: (0..REF_LOCK_STRIPES).map(|_| Mutex::new(())).collect(),
+            local_repo: local_repo::LocalRepoCache::new(),
         }
     }
 
@@ -1611,6 +1616,8 @@ fn read_previous(path: &Path) -> io::Result<Option<Vec<u8>>> {
 pub mod closure;
 pub use closure::{ClosureOpenError, ClosureTransport};
 
+mod local_repo;
+
 #[cfg(test)]
 mod push_tests;
 
@@ -1736,13 +1743,29 @@ impl Transport for FileTransport {
         };
         // The open refuses a link, and the checks read the open handle, so
         // a swap of the path after the open changes nothing.
-        let mut file = open_pack_file(&path).map_err(|e| {
-            if e.kind() == ErrorKind::InvalidInput {
-                TransportError::RemoteError("download_pack: pack is not a regular file".into())
-            } else {
-                io_err(e)
+        let mut file = match open_pack_file(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                if let Some(bytes) = self.local_repo.get(key) {
+                    let len = bytes.len() as u64;
+                    if len > PACK_BODY_LIMIT {
+                        return Err(TransportError::PayloadTooLarge(saturating_usize(len)));
+                    }
+                    sink.begin(Some(len))?;
+                    for chunk in bytes.chunks(SPOOL_BUFFER) {
+                        sink.write(chunk)?;
+                    }
+                    return Ok(());
+                }
+                return Err(TransportError::PackNotFound);
             }
-        })?;
+            Err(e) if e.kind() == ErrorKind::InvalidInput => {
+                return Err(TransportError::RemoteError(
+                    "download_pack: pack is not a regular file".into(),
+                ));
+            }
+            Err(e) => return Err(io_err(e)),
+        };
         let len = file.metadata().map_err(io_err)?.len();
         if len > PACK_BODY_LIMIT {
             return Err(TransportError::PayloadTooLarge(saturating_usize(len)));
@@ -1762,15 +1785,22 @@ impl Transport for FileTransport {
     fn pack_exists(&self, key: &PackKey, _ref_hint: Option<&str>) -> TransportResult<bool> {
         // A regular file only, as `download_pack` reads: a link or a
         // directory at the key is not a stored pack.
-        Ok(fs::symlink_metadata(self.pack_path(key)).is_ok_and(|meta| meta.is_file()))
+        if fs::symlink_metadata(self.pack_path(key)).is_ok_and(|meta| meta.is_file()) {
+            return Ok(true);
+        }
+        Ok(self.local_repo.contains(key))
     }
 
     fn pack_len(&self, key: &PackKey, _ref_hint: Option<&str>) -> TransportResult<Option<u64>> {
         // The same regular file `pack_exists` accepts, with its length.
-        Ok(fs::symlink_metadata(self.pack_path(key))
+        if let Some(len) = fs::symlink_metadata(self.pack_path(key))
             .ok()
             .filter(fs::Metadata::is_file)
-            .map(|meta| meta.len()))
+            .map(|meta| meta.len())
+        {
+            return Ok(Some(len));
+        }
+        Ok(self.local_repo.len(key))
     }
 
     // ------------------------------------------------------------------
@@ -1831,6 +1861,12 @@ impl Transport for FileTransport {
     }
 
     fn repo_cursor(&self) -> TransportResult<Option<RepoCursor>> {
+        if local_repo::is_local_worktree_store(&self.root) {
+            // Never create `<root>/.kit/refs/.repo-id` or `.lock` inside a
+            // local worktree store; local-repo reads must stay strictly
+            // read-only.
+            return Ok(None);
+        }
         match self.repo_cursor_digest()? {
             Some(digest) => RepoCursor::new(&digest).map(Some),
             None => Ok(None),
@@ -1859,8 +1895,31 @@ impl Transport for FileTransport {
         if path.exists() {
             self.check_ref_path(&path)?;
         }
-        read_ref_raw(&path)
-            .map_err(|e| TransportError::RemoteError(format!("read_ref I/O error: {e}")))
+        if let Some(hash) = read_ref_raw(&path)
+            .map_err(|e| TransportError::RemoteError(format!("read_ref I/O error: {e}")))?
+        {
+            return Ok(Some(hash));
+        }
+
+        // If `root` is a local Kit worktree store without on-disk packmaps,
+        // synthesize a read-only in-memory packmap/pack on the fly.
+        if local_repo::is_local_worktree_store(&self.root) {
+            let source_ref = if let Some(branch) = name.strip_prefix(PACKMAP_REF_PREFIX) {
+                Some(format!("{BRANCH_REF_PREFIX}{branch}"))
+            } else {
+                name.strip_prefix(TAGMAP_REF_PREFIX)
+                    .map(|tag| format!("{TAG_REF_PREFIX}{tag}"))
+            };
+            if let Some(source_ref) = source_ref
+                && let Some(tip) = self.read_ref(&source_ref)?
+            {
+                return self
+                    .local_repo
+                    .synthesize_packmap(&self.root, name, tip)
+                    .map(Some);
+            }
+        }
+        Ok(None)
     }
 
     fn list_refs(&self, prefix: &str) -> TransportResult<Vec<Ref>> {
@@ -1877,6 +1936,45 @@ impl Transport for FileTransport {
 
         let mut out = Vec::new();
         collect_refs(&dir, &dir, &mut out)?;
+
+        if local_repo::is_local_worktree_store(&self.root) {
+            let prefix_slash = if prefix_trimmed.is_empty() {
+                String::new()
+            } else {
+                format!("{prefix_trimmed}/")
+            };
+            let mut existing: std::collections::HashSet<String> =
+                out.iter().map(|r| r.name.clone()).collect();
+            for (source_prefix, map_prefix) in [
+                (BRANCH_REF_PREFIX, PACKMAP_REF_PREFIX),
+                (TAG_REF_PREFIX, TAGMAP_REF_PREFIX),
+            ] {
+                if !map_prefix.starts_with(&prefix_slash) && !prefix_slash.starts_with(map_prefix) {
+                    continue;
+                }
+                let src_dir = self.root.join(source_prefix.trim_end_matches('/'));
+                let mut src_refs = Vec::new();
+                collect_refs(&src_dir, &src_dir, &mut src_refs)?;
+                for src in src_refs {
+                    let Some(tip) = src.hash else {
+                        continue;
+                    };
+                    let full_map = format!("{map_prefix}{}", src.name);
+                    if let Some(rel) = full_map.strip_prefix(&prefix_slash)
+                        && existing.insert(rel.to_owned())
+                    {
+                        let node_hash =
+                            self.local_repo
+                                .synthesize_packmap(&self.root, &full_map, tip)?;
+                        out.push(Ref {
+                            name: rel.to_owned(),
+                            hash: Some(node_hash),
+                        });
+                    }
+                }
+            }
+        }
+
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
@@ -4810,5 +4908,78 @@ mod tests {
             recv.recv_timeout(Duration::from_secs(5)),
             Ok(Ok(Some(_)))
         ));
+    }
+
+    #[test]
+    fn local_worktree_store_synthesizes_read_only_packmap_and_pack() {
+        use kit_core::layout::RepoLayout;
+        use kit_core::object::{Commit, Identity, Object, Tree};
+        use kit_core::protocol::MemorySink;
+        use kit_core::serialize;
+        use kit_core::store::ObjectStore;
+        use kit_core::transfer::decode_packlist;
+
+        let dir = tmp();
+        let layout = RepoLayout::single(dir.path());
+        let store = ObjectStore::init(&layout).unwrap();
+        kit_core::refs::init(&layout).unwrap();
+
+        let tree_bytes = serialize::serialize(&Object::Tree(Tree { entries: vec![] })).unwrap();
+        let tree_hash = store.write(&tree_bytes).unwrap();
+        let commit = Commit::new_unannotated(
+            tree_hash,
+            vec![],
+            Identity::ed25519([1; 32]),
+            [1; 32],
+            b"initial".to_vec(),
+            0,
+            [0; 64],
+        );
+        let commit_bytes = serialize::serialize(&Object::Commit(commit)).unwrap();
+        let tip = store.write(&commit_bytes).unwrap();
+        kit_core::refs::write_ref(&layout, "main", &tip).unwrap();
+        kit_core::refs::write_head_branch(&layout, "main").unwrap();
+
+        let kit_dir = layout.common_dir();
+        let tx = FileTransport::new(kit_dir);
+
+        // `read_ref` synthesizes the packmap node hash on demand.
+        let node_hash = tx
+            .read_ref("refs/kit/packmap/main")
+            .unwrap()
+            .expect("synthesized packmap for main");
+
+        // `list_refs` also advertises the synthesized packmap ref.
+        let packmaps = tx.list_refs("refs/kit/packmap/").unwrap();
+        assert_eq!(packmaps.len(), 1);
+        assert_eq!(packmaps[0].name, "main");
+        assert_eq!(packmaps[0].hash, Some(node_hash));
+
+        // Node is served via pack_exists, pack_len, and download_pack.
+        let node_key = PackKey::from(node_hash);
+        assert!(tx.pack_exists(&node_key, None).unwrap());
+        let node_len = tx.pack_len(&node_key, None).unwrap().unwrap();
+        let mut node_sink = MemorySink::new(node_len);
+        tx.download_pack(&node_key, None, &mut node_sink).unwrap();
+        let node_bytes = node_sink.into_bytes().unwrap();
+        let node = decode_packlist(&node_bytes).unwrap();
+        assert_eq!(node.prev, None);
+        assert_eq!(node.packs.len(), 1);
+
+        // Referenced pack is also served from the in-memory cache.
+        let pack_key = PackKey::from(node.packs[0]);
+        assert!(tx.pack_exists(&pack_key, None).unwrap());
+        let pack_len = tx.pack_len(&pack_key, None).unwrap().unwrap();
+        let mut pack_sink = MemorySink::new(pack_len);
+        tx.download_pack(&pack_key, None, &mut pack_sink).unwrap();
+        let pack_bytes = pack_sink.into_bytes().unwrap();
+        assert_eq!(blake3_hash(&pack_bytes), node.packs[0]);
+
+        // Strictly read-only: repo_cursor returns None and creates no files
+        // or directories under `.kit/`.
+        assert_eq!(tx.repo_cursor().unwrap(), None);
+        assert!(!kit_dir.join(".kit").exists());
+        assert!(!kit_dir.join("packs").exists());
+        assert!(!kit_dir.join("refs/kit/packmap").exists());
     }
 }
