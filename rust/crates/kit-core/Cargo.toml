@@ -22,7 +22,7 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
-blake3 = "1.8.8"
+blake3 = "1.8.9"
 # Verified streaming (BLAKE3 tree hashing: outboard + slice proof) for
 # `verify::verify_blob_slice` (SPEC-DISCLOSURE). Pure Rust, `std`-based but only via
 # `io::Cursor`-style in-memory use — no filesystem, no threads — so it
@@ -91,7 +91,7 @@ zstd = { version = "0.14.5", optional = true }
 rayon = "1.12.0"
 # `update_rayon` for the local pack seal's digest and for `hash::hash` on large
 # inputs; wasm32 keeps the plain build.
-blake3 = { version = "1.8.8", features = ["rayon"] }
+blake3 = { version = "1.8.9", features = ["rayon"] }
 
 # POSIX uid + O_NOFOLLOW for the key file open path. Unix-only; the
 # Windows path uses default ACLs as documented in `docs/specs/SPEC-SIGNING.md`.
@@ -148,7 +148,7 @@ fault-injection = []
 # Additive on top of the plain `[dependencies]` entry above; never enabled
 # outside test builds.
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "hazmat"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # Native-only: cross-check `merkle.rs` against the canonical
 # `commonware_storage::bmt`. Both must give the same roots and proof bytes.
 commonware-storage = { workspace = true }

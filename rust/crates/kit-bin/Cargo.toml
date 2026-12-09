@@ -96,7 +96,7 @@ tokio = { version = "1.54.1", default-features = false, features = [
 # is `kit mcp --http <addr>` (SEP-2567 dropped sessions for 2026-07-28
 # traffic). Off by default so the default `kit-bin` build
 # compiles no MCP HTTP server. See `commands/mcp_v2.rs`.
-rmcp = { version = "3.12.0", default-features = false, features = [
+rmcp = { version = "3.12.1", default-features = false, features = [
     "server",
     "transport-io",
     "transport-streamable-http-server",
@@ -113,7 +113,7 @@ hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "service"
 subtle = { version = "2.6.1", optional = true }
 # HeaderMap/header names for `kit mcp --http`'s bearer-auth wrapper — already resolved
 # transitively (reqwest pulls it), not a new supply-chain root.
-http = { version = "1.5.0", optional = true }
+http = { version = "1.6.0", optional = true }
 # `tower_service::Service` — the trait `kit mcp --http`'s bearer-auth
 # wrapper (`mcp_v2.rs`'s `BearerAuthHttp`) implements around
 # `StreamableHttpService` before handing it to `TowerToHyperService`.
@@ -141,7 +141,7 @@ thiserror = "2.0.21"
 # JSON-RPC parse/emit for the `kit mcp` stdio server. Zero new supply
 # chain: serde_json is already in this binary's normal dependency graph
 # via kit-attest (JCS tests) and the http/s3 transports (reqwest).
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 serde = { version = "1.0.229", features = ["derive"] }
 # `kit self update` (commands/self_update.rs): release download over
 # rustls, sha256 sidecar check, and single-member tar.gz
@@ -231,7 +231,7 @@ proptest = "1.12.0"
 # unions dependency features across dependency kinds).
 # The `zstd` feature stays off: it pulls zstd 0.13, which has open advisories.
 connectrpc = { version = "0.9.1", default-features = false, features = ["server", "gzip"] }
-http = "1.5.0"
+http = "1.6.0"
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util"] }
 # Real TLS proxy for the Connect CLI regression matrix.
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
