@@ -67,14 +67,14 @@ zeroize = { version = "1.9.2", features = ["derive"] }
 # `serde` + `serde_json` are used ONLY on the parsing side (envelope decode +
 # external-signer response). The canonical JCS encoder is hand-rolled per
 # RFC 8785 — `serde_json::to_string` does NOT satisfy JCS sort/escape rules.
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 # `float_roundtrip`: correctly rounded number parsing. SPEC-WRITE-GRANTS
 # §4.3 rule 2 rejects a clientDataJSON number that is not finite as a
 # binary64 value; without it, values that round to f64::MAX (for example
 # 1.7976931348623158e308) overflow to infinity and are wrongly refused.
 # Cargo feature unification turns it on for every serde_json user in a
 # build that includes kit-attest (parsing only: no API change).
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # Re-used directly so signer_repo_key + verify can talk to the SAME dalek
 # version kit-core::sign already pulls in. We inherit the same default-
 # features = false + alloc posture so the dep graph does not widen.
