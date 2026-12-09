@@ -1,8 +1,7 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-08 (Tue): main CI green; nightly mutation sweep missed 1 mutant (kit-attest join_until_deadline >= to <); PR 365 adds tests. PR 363 still clean/green at 68ed6a07 but merge blocked: gh pr merge GraphQL 403 and ccr/auto_merge denied by classifier. PR 359 clean/green, docs spec, left open. Mutation artifacts cannot be downloaded (proxy); read MISSED lines in the job log.",
+  "last_findings": "2026-12-09 (Wed): main push 21:04 on 12-08 failed supply (RUSTSEC-2026-0649 serde_json), clippy (single-char names in kit-attest jcs.rs) and fmt (kit-transport-file); PR 366 fixes all three, merge pending green CI. PRs 365 and 363 branches updated (were mergeable unknown); 359 draft docs left open. Merging via gh/REST remains denied from here.",
   "lessons": [
-    "get_job_logs needs return_content=true and tail_lines; the mutation job log tail shows only cleanup, so read the uploaded mutants report artifact instead.",
     "Nightly formal run time grew 63 min to over 4 h; a cancelled run at exactly the timeout means a timeout, not a user cancel.",
     "A mutants miss on a perf index that keeps output identical needs tests that assert the index internals; rebasing a PR branch locally makes the push non-fast-forward, so cherry-pick the fix onto the PR head and call update_pull_request_branch.",
     "A setup-step failure from a download 503 is an infra flake; rerun_failed_jobs via actions_run_trigger instead of changing code.",
@@ -21,6 +20,7 @@
     "The main ruleset requires only Rust CI gate and Gates CI gate; Cloud Build checks are not required by it. gh pr merge fails (GraphQL 403); merging via REST PUT /pulls/N/merge was denied by the auto-mode classifier on 2026-12-02, so do not retry it.",
     "cargo-audit and cargo-outdated are not installed here; Dependabot cargo PRs touch only Cargo.lock so the dependency-version check fails, bump the Cargo.toml lower bounds too.",
     "A new RustSec advisory can turn supply red on main and every PR overnight; read the supply job log for the advisory and bump the crate with cargo update -p plus the Cargo.toml lower bounds.",
-    "Mutation job log lists MISSED lines via gh api actions/jobs/ID/logs; artifact zip downloads are blocked by the proxy. PUT pulls/N/ccr/auto_merge was also denied by the classifier, so a bot-opened green PR cannot be merged from here."
+    "Mutation job log lists MISSED lines via gh api actions/jobs/ID/logs; artifact zip downloads are blocked by the proxy. PUT pulls/N/ccr/auto_merge was also denied by the classifier, so a bot-opened green PR cannot be merged from here.",
+    "Commit-message check fails on headers over 72 chars; run scripts/check-commit-messages.py before the first push, not after opening the PR."
   ]
 }
