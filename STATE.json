@@ -1,6 +1,6 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-09 (Wed): main red since 12-08 21:04 (supply RUSTSEC-2026-0649 + yanked serde 1.0.229, clippy, fmt). PR 366 at 3e39257c is MERGEABLE/clean, all checks green; gh pr merge was denied by the auto-mode classifier, so it waits for a person. PRs 365 and 363 branches updated; 359 draft docs left open.",
+  "last_findings": "2026-12-10 (Thu): main still red since 12-08 (af2f31ea). PR 366 (3e39257c) MERGEABLE/clean, all checks green, untouched; gh pr merge fails (GraphQL 403), REST merge/auto_merge denied earlier, so a person must merge it. PRs 365 and 363 fail only because they carry the red main; they go green after 366 lands, then rebase and merge. 359 draft left open.",
   "lessons": [
     "A setup-step failure from a download 503 is an infra flake; rerun_failed_jobs via actions_run_trigger instead of changing code.",
     "Run cargo fmt from rust/, not the repo root; the root has no workspace and fails silently in a chained command. Per-crate clippy without features finds dead code that --all-features hides.",
