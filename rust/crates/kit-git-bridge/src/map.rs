@@ -472,6 +472,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn read_fork_state_without_the_writer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("direction"), "fork\n").unwrap();
+        std::fs::write(dir.join("import-spec"), "2\n").unwrap();
+        assert_eq!(read_direction(dir).unwrap(), Some(Direction::Fork));
+        assert!(bind_import_spec(dir, 1).is_err());
+        bind_import_spec(dir, 2).unwrap();
+
+        let pair = "0101010101010101010101010101010101010101010101010101010101010101 \
+                    0202020202020202020202020202020202020202\n";
+        std::fs::write(dir.join("map"), pair).unwrap();
+        assert_eq!(load_map(dir).unwrap()[&[1; 32]], [2; 20]);
+        assert_eq!(load_map_inverse(dir).unwrap()[&[2; 20]], [1; 32]);
+        std::fs::write(dir.join("refs"), format!("refs/heads/main {pair}")).unwrap();
+        std::fs::write(dir.join("refs-import"), format!("refs/heads/dev {pair}")).unwrap();
+        let expected = |name: &str| RefState {
+            ref_name: name.to_owned(),
+            kit_hash: [1; 32],
+            git_id: [2; 20],
+        };
+        assert_eq!(load_ref_state(dir).unwrap(), [expected("refs/heads/main")]);
+        assert_eq!(
+            load_import_ref_state(dir).unwrap(),
+            [expected("refs/heads/dev")]
+        );
+    }
+
+    #[test]
     fn map_round_trips_and_tolerates_torn_tail() {
         let dir = tempfile::tempdir().unwrap();
         let pairs = vec![([1u8; 32], [2u8; 20]), ([3u8; 32], [4u8; 20])];

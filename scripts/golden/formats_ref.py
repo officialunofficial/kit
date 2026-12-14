@@ -5,9 +5,9 @@
 #   rust/tests/golden/formats/
 #
 # The check shares no code with the Rust crates. It reads only SPEC-OBJECTS,
-# SPEC-MERKLE-OBJECTS, SPEC-TRANSPORT-CONNECT (pack list), SPEC-SPARSE-CHECKOUT
-# and SPEC-WORKTREE (stash manifest). BLAKE3 and the strict object parsers come
-# from objects_ref.py.
+# SPEC-MERKLE-OBJECTS, SPEC-TRANSPORT-CONNECT (pack list), SPEC-SPARSE-CHECKOUT,
+# SPEC-HISTORY-PROOF, SPEC-SHALLOW and SPEC-WORKTREE (stash manifest). BLAKE3 and the strict
+# object parsers come from objects_ref.py.
 #
 # The check:
 #   * parses every object vector named in object-ids.txt strictly, derives its
@@ -21,7 +21,8 @@
 #   * parses the stash manifest (magic KSTS, entry count, entries, no trailing
 #     byte) and compares it with the pinned entries.
 #
-# Each pinned input is a seed: its key is the BLAKE3 digest of the ASCII text.
+# The ancestry and scrub records use fixed byte patterns. Other seeds use
+# the BLAKE3 digest of their ASCII text.
 #
 # Usage:
 #   python3 -I -B scripts/golden/formats_ref.py rust/tests/golden
@@ -161,6 +162,24 @@ def check_stash(root):
     )
 
 
+def check_history(root):
+    """Reconstruct SPEC-HISTORY-PROOF §2.3, §4.2 and §4.5 byte for byte."""
+    tip = bytes([3]) * 32
+    # A single leaf at position zero is the only peak.
+    peak = blake3(struct.pack(">Q", 0) + tip)
+    name = b"refs/heads/main"
+    for version, tags in [(1, b""), (2, b"\x01\x00")]:
+        digest = blake3(tags + struct.pack(">Q", 1) + peak)
+        payload = (
+            b"KHAN" + bytes([version]) + bytes([1]) * 32 + bytes([2]) * 32
+            + tip + struct.pack("<Q", 1) + digest + struct.pack("<H", len(name)) + name + tip
+        )
+        path = f"ancestry-v{version}.bin"
+        expect(o.read(root, "formats", path) == payload + blake3(payload), path)
+    scrub = b"KSCR\x02" + bytes([4]) * 32 + struct.pack("<QQQ", 512, 1024, 1_700_000_000)
+    expect(o.read(root, "formats", "scrub-v2.bin") == scrub + blake3(scrub), "scrub-v2.bin")
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: formats_ref.py <rust/tests/golden>")
@@ -170,6 +189,9 @@ def main():
         check_packlists(root)
         check_sparse_cache(root)
         check_stash(root)
+        check_history(root)
+        boundary = b"01" * 32 + b"\n" + b"af" * 32 + b"\n"
+        expect(o.read(root, "formats", "shallow.txt") == boundary, "shallow.txt")
     except ValueError as e:
         o.fail(str(e))
     if o.FAILURES:

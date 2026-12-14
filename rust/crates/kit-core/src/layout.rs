@@ -1225,9 +1225,20 @@ mod tests {
     #[test]
     fn discover_honors_explicit_commondir_file() {
         let tmp = tempfile::tempdir().unwrap();
-        let (main, tree, state) = scaffold_linked(tmp.path());
-        std::fs::write(state.join(COMMONDIR_FILE_NAME), "../..\n").unwrap();
+        let main = tmp.path().join("main");
+        let tree = tmp.path().join("tree");
+        let state = main.join(".kit/worktrees/tree");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir(&tree).unwrap();
+        std::fs::write(tree.join(".kit"), "kitdir: ../main/.kit/worktrees/tree\n").unwrap();
+        std::fs::write(state.join("commondir"), "../..\n").unwrap();
+        std::fs::write(state.join("kitdir"), format!("{}/.kit\n", tree.display())).unwrap();
+        std::fs::write(state.join("locked"), "on a usb disk").unwrap();
         let l = discover(&tree).unwrap();
+        assert_eq!(
+            lock_reason(l.worktree_state_dir()).as_deref(),
+            Some("on a usb disk")
+        );
         assert_eq!(
             l.common_dir(),
             main.join(".kit").canonicalize().unwrap().as_path()

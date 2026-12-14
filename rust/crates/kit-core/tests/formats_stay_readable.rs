@@ -1,10 +1,15 @@
-//! Every format version that kit 0.8.0 to 0.10.0 wrote stays readable.
+//! Read compatibility checks for kit 0.8.0 through 0.12.0.
 //!
 //! Each test reads committed bytes under `rust/tests/golden/` with today's
 //! reader and checks the id or the content the bytes must give. Nothing here
-//! writes a vector. The version byte and the magic of each vector are written
-//! out in the test, not taken from a constant of the reader, so a vector that
-//! is regenerated at a newer version fails here.
+//! writes a vector. Literal headers, digests and object ids keep the checks
+//! independent of the current writer. These fixtures cover selected records,
+//! not every repository state or a downgrade of a live repository.
+//!
+//! The blob and tree fixtures span all seven releases. The mixed local pack
+//! starts at 0.10.0. The `formats/` fixtures start at 0.11.0 and include a
+//! stash from 0.8. The 0.12.0 branch closure adds a second encoding for the
+//! same history root and pack as the 0.8.0 history closure.
 //!
 //! A test here that stops passing is a format break. The fix is a reader for
 //! the old bytes next to the new one, never a new vector in place of the old
@@ -22,11 +27,19 @@
 //! | Staging index `KIDX` version 3, ref wire form, symbolic HEAD | `refs-index/` | here, `refs_integration.rs` |
 //! | Pack list `KPKL` version 1 | `formats/packlist-*.bin` | here |
 //! | Sparse wire `KSP1` and cache `KSPC` version 2 | `sparse/response_v2.bin`, `formats/sparse-cache.bin` | here (feature `sparse-checkout`) |
+//! | Shallow boundary | `formats/shallow.txt` | here |
 //! | Stash manifest `KSTS`, and a 0.8 stash entry with no scope blob | `formats/stash-list.bin`, `formats/stash-08-*` | here |
-//! | Disclosure bundle `KDPB` version 3, span `KDSP` version 2, closure manifest `KCLM` versions 1 and 2 | `disclosure/`, `http-objects/`, `closure/` | `golden_disclosure.rs`, `golden_http_objects.rs`, `golden_closure.rs` |
+//! | Ancestry snapshot `KHAN` versions 1 and 2, scrub record `KSCR` version 2 | `formats/ancestry-v*.bin`, `formats/scrub-v2.bin` | `history::ancestry::tests` (feature `history-mmr`) |
+//! | Disclosure bundle `KDPB` version 3, span `KDSP` version 2 | `disclosure/`, `http-objects/` | `golden_disclosure.rs`, `golden_http_objects.rs` |
+//! | Closure manifest `KCLM` versions 1 and 2 | `closure/history.manifest.bin`, `closure/v2_branch.manifest.bin` | here, `golden_closure.rs` |
 //! | Chunk offsets, `FastCDC` profiles 1 and 2 | `fastcdc/` | `golden_pack.rs`, `golden_chunk_offsets.rs` |
 //! | Delta stream version 1 | `pack-v2/`, inline pins | `golden_pack.rs` |
 //! | Encrypted key record `KITKSV1` | inline frozen record | `kit-keystore` unit tests, `golden_vectors.rs` |
+//! | Raw 32-byte key | synthetic seeds, round trip and wrong length | `sign::tests` |
+//! | Local config | literal remote and upstream settings | `libkit` `config::tests::named_remote_keys_parse_repo_safe` |
+//! | Worktree `commondir`, `kitdir` and `locked` | literal state files | `layout::tests::discover_honors_explicit_commondir_file` |
+//! | Sparse checkout patterns | literal includes, exclusions and directories | `ops::restore::tests::parse_sparse_basic` |
+//! | Git bridge direction, import version, map and ref files | literal fork state | `kit-git-bridge` `map::tests::read_fork_state_without_the_writer` |
 //! | Attestation envelopes and write grants | `attest/`, `grants/`, `auth-v2/`, `redaction/` | `kit-attest` golden tests, `golden_uploads.rs` |
 //! | Git bridge and git import headers and translations | `git-bridge/`, `git-import/` | the `kit-git-bridge` golden tests |
 //! | File remote ref locks and stripe versions | `ref-locks/` | `kit-transport-file` tests |
@@ -37,18 +50,10 @@
 //! - The refusal vectors of `pack-v2/` (`boundary_later_delta_base`,
 //!   `boundary_payload_high_bit`, `boundary_payload_u32_max`): they must be
 //!   refused, and `golden_pack.rs` checks that.
-//! - The ancestry snapshot (`KHAN` version 2, `KSCR` version 2): only builds
-//!   with the `history-mmr` feature write it, and no release enables that
-//!   feature. The decoder is private, so a vector needs an in-crate test.
-//!   This is a gap. `KHAN` version 1 was retired before 0.8.0.
 //! - Disposable records that a reader may drop and rebuild: the fetch cursor
 //!   and checkpoint, the verified-tip record, the upload receipts, the
 //!   attestation cache.
 //! - Delta objects (type `0x06`): they exist in packs only.
-//! - Files with no version marker and no vector: `.kit/config`, the key
-//!   files, `shallow`, the sparse-checkout pattern file, the worktree
-//!   `commondir`, `kitdir` and `locked` files, and the git-bridge state
-//!   files. These are gaps.
 //!
 //! The store layout of 0.8.0 and 0.9.0 (marker `bmt-v2\n`, loose objects
 //! only) is written out in `loose_store_of_0_8_and_0_9_keeps_reading`. The
@@ -68,6 +73,7 @@ use kit_core::pack::{PackReader, pack_key};
 use kit_core::refs::{self, Head};
 use kit_core::store::ObjectStore;
 use kit_core::transfer::decode_packlist;
+use kit_core::verify::ClosureManifest;
 
 fn golden(path: &str) -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -253,9 +259,37 @@ fn loose_store_of_0_8_and_0_9_keeps_reading() {
     }
     let store = ObjectStore::open(&layout).unwrap();
     assert_eq!(store.iter_object_hashes().unwrap().len(), 2);
+    for (file, id) in &ids {
+        assert_eq!(store.read(id).unwrap(), read(file), "{file}");
+    }
+    assert_eq!(fs::read(layout.format_file()).unwrap(), b"bmt-v2\n");
+
+    // Even a duplicate write can activate packs without adding an object.
+    let (file, id) = &ids[0];
+    assert_eq!(store.write(&read(file)).unwrap(), *id);
+    drop(store);
+    assert_eq!(fs::read(layout.format_file()).unwrap(), b"bmt-v2\nP");
+    let store = ObjectStore::open(&layout).unwrap();
+    assert_eq!(store.iter_object_hashes().unwrap().len(), 2);
     for (file, id) in ids {
         assert_eq!(store.read(&id).unwrap(), read(file), "{file}");
     }
+}
+
+#[test]
+fn closure_versions_preserve_the_history_root_and_pack() {
+    let history = read("closure/history.manifest.bin");
+    let branch = read("closure/v2_branch.manifest.bin");
+    assert_eq!(&history[..5], b"KCLM\x01");
+    assert_eq!(&branch[..5], b"KCLM\x02");
+    let mut expected = ClosureManifest::new(
+        hash::from_hex("d8b978f8cfaf423b5312bc672d2225c1ec36499a2a964d06dd522818ccdbdef7").unwrap(),
+        kit_core::ClosureMode::History,
+        vec![pack_key(&read("closure/history.pack0.bin"))],
+    );
+    assert_eq!(ClosureManifest::decode(&history).unwrap(), expected);
+    expected.branch = Some("main".into());
+    assert_eq!(ClosureManifest::decode(&branch).unwrap(), expected);
 }
 
 /// Version 1 packs with raw and delta entries, and version 2 packs with
@@ -564,4 +598,15 @@ fn sparse_wire_and_cache_vectors_keep_reading() {
     assert_eq!(proof.tree_bytes, response.proof.tree_bytes);
     // The two envelopes differ in the magic only.
     assert_eq!(cache[4..], wire[4..]);
+}
+
+#[test]
+fn shallow_boundary_keeps_sorted_lowercase_ids() {
+    let record = include_bytes!("../../../tests/golden/formats/shallow.txt");
+    let boundary = kit_core::shallow::parse(record).unwrap();
+    assert_eq!(
+        boundary,
+        kit_core::shallow::Boundary::new([[1; 32], [0xaf; 32]])
+    );
+    assert_eq!(kit_core::shallow::encode(&boundary), record);
 }

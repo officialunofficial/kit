@@ -1148,6 +1148,33 @@ mod tests {
     use super::*;
     use crate::object::{Commit, Identity, Tree};
 
+    #[test]
+    fn frozen_ancestry_snapshots_rebuild_the_same_root() {
+        let legacy = include_bytes!("../../../../tests/golden/formats/ancestry-v1.bin");
+        let current = include_bytes!("../../../../tests/golden/formats/ancestry-v2.bin");
+        for bytes in [legacy, current] {
+            let snapshot = AncestrySnapshot::decode(bytes).unwrap();
+            assert_eq!(snapshot.descriptor.repository, [1; 32]);
+            assert_eq!(snapshot.descriptor.generation, [2; 32]);
+            assert_eq!(snapshot.descriptor.full_ref, "refs/heads/main");
+            assert_eq!(snapshot.chain, [[3; 32]]);
+            assert_eq!(snapshot.encode().unwrap(), current.as_slice());
+        }
+    }
+
+    #[test]
+    fn frozen_scrub_record_preserves_the_verification_window() {
+        let bytes = include_bytes!("../../../../tests/golden/formats/scrub-v2.bin");
+        let expected = ScrubState {
+            generation: [4; 32],
+            cursor: 512,
+            verified_through: 1024,
+            last_full_verify_unix: 1_700_000_000,
+        };
+        assert_eq!(ScrubState::decode(bytes), Some(expected));
+        assert_eq!(&expected.encode(), bytes);
+    }
+
     fn repo() -> (tempfile::TempDir, RepoLayout, ObjectStore) {
         let dir = tempfile::tempdir().unwrap();
         let layout = RepoLayout::single(dir.path());
@@ -2171,84 +2198,44 @@ mod tests {
         assert_eq!(scrub.verified_through, 6);
     }
 
-    /// Not a correctness test — a manual profiling comparison, in the
-    /// spirit of `profile_read_current_descriptor_vs_full_chain_read`
-    /// above and for the same reason: `cargo bench`'s `sequential_publish`
-    /// only goes up to 300 commits (fsync-dominated well below where the
-    /// scrub window's O(N)-vs-bounded read-count difference would show up
-    /// over that noise), and reaching an N where it would is impractical
-    /// to benchmark end-to-end. Both variants go through the identical
-    /// durable-publish pipeline (same fsync/`flush_dir` calls either way),
-    /// so the fsync cost is a roughly constant additive term common to
-    /// both — the wall-clock delta between them isolates
-    /// `decide_chain`'s store-read savings even without eliminating fsync
-    /// noise. Run with:
-    /// `cargo test -p kit-core --features history-mmr --lib \
-    ///   history::ancestry::tests::profile_scrub_window_vs_full_walk_every_publish \
-    ///   -- --ignored --nocapture`
+    /// Compare durable updates over a complete scrub lap, including the
+    /// final full walk. Both branches publish the same prewritten commits.
+    /// Alternate which branch goes first to share the warm cache.
     #[test]
-    #[ignore = "manual profiling tool, not a correctness assertion"]
+    #[ignore = "manual ancestry profile"]
     fn profile_scrub_window_vs_full_walk_every_publish() {
-        const LEAVES: usize = 20_000;
-        const PUBLISHES: u32 = 20;
-
-        fn fixture() -> (
-            tempfile::TempDir,
-            RepoLayout,
-            ObjectStore,
-            PathBuf,
-            Vec<Hash>,
-        ) {
-            let (dir, layout, store) = repo();
-            let base = build_chain(&store, LEAVES);
-            update(&layout, &store, "main", base[LEAVES - 1]);
-            let branch_dir = ancestry_state::branch_dir(layout.common_dir(), "refs/heads/main");
-            (dir, layout, store, branch_dir, base)
+        let (_dir, layout, store) = repo();
+        let chain = build_chain(&store, 100_065);
+        for leaves in [1_000u64, 10_000, 100_000] {
+            let lap = usize::try_from(leaves.div_ceil(scrub_window(leaves))).unwrap();
+            let start = usize::try_from(leaves).unwrap();
+            let mut times = [Vec::new(), Vec::new()];
+            let branches = [format!("scrub-{leaves}"), format!("full-{leaves}")];
+            let dirs = branches.each_ref().map(|branch| {
+                update(&layout, &store, branch, chain[start - 1]);
+                ancestry_state::branch_dir(layout.common_dir(), &format!("refs/heads/{branch}"))
+            });
+            for (i, &tip) in chain[start..start + lap].iter().enumerate() {
+                fs::remove_file(dirs[1].join("scrub")).unwrap();
+                for j in [i % 2, 1 - i % 2] {
+                    let before = std::time::Instant::now();
+                    update(&layout, &store, &branches[j], tip);
+                    times[j].push(before.elapsed());
+                }
+                let roots = dirs
+                    .each_ref()
+                    .map(|dir| read_current_descriptor(dir).unwrap().unwrap().root);
+                assert_eq!(roots[0], roots[1]);
+            }
+            for (branch, mut samples) in branches.iter().zip(times) {
+                let elapsed: std::time::Duration = samples.iter().sum();
+                samples.sort_unstable();
+                eprintln!(
+                    "{branch}: {lap} updates in {elapsed:?}, p95 {:?}, max {:?}",
+                    samples[(lap * 95).div_ceil(100) - 1],
+                    samples[lap - 1]
+                );
+            }
         }
-
-        // Warm the OS page cache equally before timing either variant.
-        {
-            let (_dir, layout, store, _branch_dir, base) = fixture();
-            let extra = commit(&store, vec![base[LEAVES - 1]], b"warm");
-            update(&layout, &store, "main", extra);
-        }
-
-        let (_dir, layout, store, _branch_dir, base) = fixture();
-        let mut tip = base[LEAVES - 1];
-        let start = std::time::Instant::now();
-        for i in 0..PUBLISHES {
-            let next = commit(&store, vec![tip], i.to_be_bytes().as_slice());
-            update(&layout, &store, "main", next);
-            tip = next;
-        }
-        let scrubbed_elapsed = start.elapsed();
-
-        let (_dir, layout, store, branch_dir, base) = fixture();
-        let mut tip = base[LEAVES - 1];
-        let start = std::time::Instant::now();
-        for i in 0..PUBLISHES {
-            // Deleting the scrub state before every publish forces the
-            // `decide_chain` fallback that treats it as "no prior full
-            // verification on record" — a full `first_parent_chain` walk
-            // every time, matching this file's pre-scrub-window behavior.
-            fs::remove_file(branch_dir.join("scrub")).unwrap();
-            let next = commit(&store, vec![tip], i.to_be_bytes().as_slice());
-            update(&layout, &store, "main", next);
-            tip = next;
-        }
-        let full_walk_elapsed = start.elapsed();
-
-        eprintln!(
-            "scrub window (new):  {:?}/publish over {PUBLISHES} publishes, {LEAVES} leaves",
-            scrubbed_elapsed / PUBLISHES
-        );
-        eprintln!(
-            "full walk (old, forced every publish): {:?}/publish over {PUBLISHES} publishes, {LEAVES} leaves",
-            full_walk_elapsed / PUBLISHES
-        );
-        eprintln!(
-            "speedup: {:.1}x",
-            full_walk_elapsed.as_secs_f64() / scrubbed_elapsed.as_secs_f64()
-        );
     }
 }
