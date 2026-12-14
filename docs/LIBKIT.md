@@ -44,7 +44,11 @@ The features `history-mmr` and `sparse-checkout` add no module. They forward
 to `kit-core`. They also turn on the matching code in `kit-sync` and
 `kit-transport-s3` when those crates are on.
 
-Features are additive. Turning one on never removes an item.
+Features are additive. Keep `sync` for local worktree operations such as
+`libkit::status`, `libkit::add` and `libkit::commit`. They share index and
+worktree logic with synchronization. For an object reader that only needs
+`libkit::core`, set `default-features = false`. Enabling `git-bridge` also
+enables `sync`. Select each transport independently.
 
 ## What libkit leaves out
 
