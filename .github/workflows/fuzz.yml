@@ -1,14 +1,7 @@
 name: "Nightly: Fuzz"
 
-# Nightly libfuzzer smoke run for the workspace targets.
-# Each target runs for ~60 s; this is a
-# spot-check, not a campaign. Failures are surfaced but do not block
-# anything because (a) cargo-fuzz needs nightly so toolchain churn is
-# a known source of flakes, and (b) we have not yet wired corpus
-# persistence. Tighten `continue-on-error` once the harness is stable.
-#
-# Manual repro:
-#   cd rust/fuzz && cargo +nightly fuzz run delta --features libfuzzer -- -max_total_time=60
+# Exercise every target on the floating nightly. The required smoke check
+# uses a pinned nightly so compiler changes cannot block unrelated changes.
 
 on:
   schedule:
@@ -24,13 +17,10 @@ env:
 
 jobs:
   fuzz:
-    name: fuzz ${{ matrix.target }}
+    name: Fuzz all targets
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
     continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [delta, pack, tree, software_key_record, rpc_decode, ssh_session, git_commit_parse, git_tag_parse, git_tree_parse, merkle_packlist, merkle_proof, sparse_verify, disclosure_decode, verify_disclosure, pack_entries, verify_closure, grant_parse, epoch_visibility_parse, span_decode, verify_span, config_parse, stash_list, bridge_map, envelope_decode, ref_wire_decode, fetch_cursor_record, index_decode, history_order_decode, conflict_state_decode, sparse_wire_decode, git_object_parse, repo_identity_parse, commitment_parse, ignore_parse, pack_cursor_decode, chunked_blob_build, trust_roots_parse, ssh_url_parse, ssh_cursor_reply, s3_cursor_listing, grant_fields_parse, name_rules]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -48,30 +38,27 @@ jobs:
           workspaces: |
             rust -> rust/target
             rust/fuzz -> rust/fuzz/target
-          prefix-key: "rust-fuzz-${{ matrix.target }}"
+          prefix-key: rust-fuzz
           cache-on-failure: false
 
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked --version 0.13.2
 
-      - name: Run fuzz target (${{ matrix.target }}, 60s)
+      - name: Build once and run every target
         working-directory: rust/fuzz
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_TARGET_DIR: ${{ github.workspace }}/rust/fuzz/target
         run: |
-          # libfuzzer-sys is gated behind the `libfuzzer` feature (see
-          # each fuzz package Cargo.toml) so a plain `cargo build`/`cargo test`
-          # never pulls the nightly-only crate into stable builds.
-          # cargo-fuzz does not infer required-features on its own, so
-          # this must be passed explicitly or every target fails at the
-          # build step with "requires the features: libfuzzer".
-          cargo +nightly fuzz run ${{ matrix.target }} --features libfuzzer -- -max_total_time=60
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo +nightly fuzz build --target "$host" --features libfuzzer
+          bash ../../scripts/run-fuzz-smoke.sh "$CARGO_TARGET_DIR/$host/release" 60
 
       - name: Upload crash artifacts on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
-          name: fuzz-crashes-${{ matrix.target }}
-          path: |
-            rust/fuzz/fuzz/artifacts/**
-            rust/fuzz/artifacts/**
+          name: fuzz-crashes
+          path: rust/fuzz/artifacts/**
           if-no-files-found: ignore
           retention-days: 14

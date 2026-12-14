@@ -56,6 +56,36 @@ esac
                 result = subprocess.run(["bash", str(script)], env=env, capture_output=True)
                 self.assertEqual(result.returncode, expected, result.stderr)
 
+    def test_fuzz_targets_match_the_manifest_and_guide(self):
+        root = ROOT / "rust/fuzz"
+        names = sorted(path.stem for path in (root / "fuzz_targets").glob("*.rs"))
+        self.assertTrue(names)
+        manifest = (root / "Cargo.toml").read_text()
+        guide = (ROOT / "docs/FUZZ.md").read_text()
+        self.assertEqual(names, sorted(re.findall(r'^path = "fuzz_targets/(\w+)\.rs"$', manifest, re.M)))
+        self.assertEqual(names, sorted(re.findall(r"^\| `fuzz_targets/(\w+)\.rs`", guide, re.M)))
+
+    def test_fuzz_smoke_reports_failure_and_runs_the_remaining_targets(self):
+        script = ROOT / "scripts/run-fuzz-smoke.sh"
+        for workflow in ("gates.yml", "fuzz.yml"):
+            self.assertIn(script.name, (WORKFLOWS / workflow).read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "fuzz_targets").mkdir()
+            for name in ("first", "last"):
+                (root / "fuzz_targets" / (name + ".rs")).touch()
+                binary = root / name
+                binary.write_text('#!/bin/sh\necho "$@" >> calls\nexit ' + ("1" if name == "first" else "0") + "\n")
+                binary.chmod(0o700)
+            result = subprocess.run(["bash", script, root, "5"], cwd=root, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual((root / "calls").read_text().splitlines(), [
+                f"-artifact_prefix=artifacts/{name}/ -runs=100 -max_total_time=5 corpus/{name}"
+                for name in ("first", "last")
+            ])
+            (root / "fuzz_targets/first.rs").unlink()
+            subprocess.run(["bash", script, root, "60"], cwd=root, capture_output=True, check=True)
+
     def test_toolchain_version_is_one_value(self):
         channel = re.search(r'channel = "([^"]+)"', (ROOT / "rust/rust-toolchain.toml").read_text()).group(1)
         self.assertIn(f'msrv = "{channel}"', (ROOT / "clippy.toml").read_text())
