@@ -181,23 +181,18 @@ Run top to bottom. Do not skip steps.
 ### Smoke test
 
 On at least one Linux box and one macOS box, download the archive for your
-platform, then run the mechanized checklist below instead of the steps by
-hand:
+platform, its matching `.cosign.bundle` and `SHA256SUMS` into one directory.
+Run the checks from the repository root.
 
 ```sh
 # Linux / macOS
 scripts/release-smoke.sh --archive kit-X.Y.Z-<target>.tar.gz --version X.Y.Z
 ```
 
-The script covers every item below in one pass: cosign signature, the
-`SHA256SUMS` entry, `kit version` against the tag, the bundled man page
-and completions, a basic `kit init` → `kit keygen` → add a file →
-`kit commit` flow. It's the
-same script used for a pre-flight dry run against a locally packaged
-archive before tagging (missing sidecars like the cosign bundle are
-skipped with a warning, not a failure, in that case) &mdash; this
-checklist is the spec of record the script implements, so if the two ever
-disagree, fix the script:
+The signature must match the exact release tag. Missing evidence or a
+failed check stops the run before extraction. For an unsigned archive
+you built locally, use `--skip-cosign` and `--skip-sha256sums` to test
+packaging alone. Keep both checks enabled for downloaded archives.
 
 - [ ] Download the archive for your platform.
 - [ ] Verify the cosign signature (see [below](#verify-a-downloaded-archive)).

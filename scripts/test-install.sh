@@ -39,6 +39,8 @@ make_release() {
     printf '#!/bin/sh\necho "kit %s"\n' "$bare" >"$stage/kit"
     chmod 0755 "$stage/kit"
     local archive="kit-${bare}-${target}.tar.gz"
+    mkdir -p "$stage/share/man/man1" "$stage/share/completions"
+    touch "$stage/share/man/man1/kit.1" "$stage/share/completions/"{kit.bash,_kit,kit.fish}
     tar -czf "$dir/$archive" -C "$work/stage/$tag" "kit-${bare}-${target}"
     (cd "$dir" && shasum -a 256 "$archive" >"$archive.sha256")
     identity_for "$signed_tag" >"$dir/$archive.cosign.bundle"
@@ -272,5 +274,41 @@ else
     cat "$work/endless-listing.out" >&2
     fails=1
 fi
+
+# The release checklist must stop before extraction on missing or invalid
+# evidence. Reuse the installer's exact-tag verifier and a local archive.
+smoke_dir="$work/releases/v0.5.1"
+smoke_archive="$smoke_dir/kit-0.5.1-$target.tar.gz"
+smoke_check() {
+    local name=$1 expected=$2 status=0
+    shift 2
+    PATH="$work/bin:$PATH" bash "$repo_root/scripts/release-smoke.sh" \
+        --archive "$smoke_archive" --version 0.5.1 "$@" >"$work/$name.out" 2>&1 || status=$?
+    if [ "$expected" = pass ] && [ "$status" -eq 0 ]; then
+        echo "ok: $name"
+    elif [ "$expected" = fail ] && [ "$status" -ne 0 ] \
+        && grep -q 'aborting before extraction' "$work/$name.out" \
+        && ! grep -q 'extracting ' "$work/$name.out"; then
+        echo "ok: $name"
+    else
+        echo "FAIL: $name (status $status)" >&2
+        fails=1
+    fi
+}
+
+cp "$smoke_archive.sha256" "$smoke_dir/SHA256SUMS"
+smoke_check smoke-verified pass
+identity_for v0.5.0 >"$smoke_archive.cosign.bundle"
+smoke_check smoke-wrong-tag fail
+rm "$smoke_archive.cosign.bundle"
+smoke_check smoke-no-bundle fail
+identity_for v0.5.1 >"$smoke_archive.cosign.bundle"
+cat "$smoke_archive.sha256" >>"$smoke_dir/SHA256SUMS"
+smoke_check smoke-duplicate fail
+sed 's/tar[.]gz/tarXgz/' "$smoke_archive.sha256" >"$smoke_dir/SHA256SUMS"
+smoke_check smoke-different-name fail
+rm "$smoke_dir/SHA256SUMS"
+smoke_check smoke-no-checksum fail
+smoke_check smoke-local pass --skip-cosign --skip-sha256sums
 
 exit "$fails"

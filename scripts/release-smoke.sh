@@ -6,18 +6,14 @@
 # SHA256SUMS entry, extract it, check the `kit version` contract and the
 # bundled man page/completions, run a basic init/keygen/add/commit flow.
 #
-# WHY: this checklist used to be run once per release, by a human, by hand.
-# Mechanizing it makes it repeatable: as a pre-flight dry run against a
-# locally packaged archive (no cosign bundle / SHA256SUMS yet — those steps
-# are skipped with a warning, not a failure) and as the real verification
-# pass against a downloaded GitHub Release archive.
+# For a local unsigned build, explicitly skip each unavailable check.
+# Keep both checks enabled for every downloaded archive.
 #
 # Usage:
 #   scripts/release-smoke.sh --archive <path/to/kit-X.Y.Z-<triple>.tar.gz> \
 #     --version X.Y.Z [--skip-cosign] [--skip-sha256sums]
 #
-# Looks for, alongside <archive> (all optional — a missing sidecar is
-# skipped with a warning so this also works against a bare local build):
+# Required alongside the archive unless explicitly skipped:
 #   <archive>.cosign.bundle   cosign signature bundle
 #   SHA256SUMS                aggregate hash file, same directory as <archive>
 
@@ -59,10 +55,13 @@ esac
 
 archive_dir="$(cd "$(dirname "$archive")" && pwd)"
 archive_name="$(basename "$archive")"
+if [[ ! "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
+  echo "release-smoke: invalid release version" >&2
+  exit 2
+fi
 fail=0
 
 note()  { echo "release-smoke: $*"; }
-warn()  { echo "release-smoke: WARN: $*" >&2; }
 error() { echo "release-smoke: ERROR: $*" >&2; fail=1; }
 
 sha256() {
@@ -77,13 +76,13 @@ sha256() {
 if [ "$skip_cosign" -eq 1 ]; then
   note "skipping cosign verification (--skip-cosign)"
 elif [ ! -f "${archive}.cosign.bundle" ]; then
-  warn "no ${archive_name}.cosign.bundle found next to the archive — skipping cosign verification (expected for a local pre-flight build)"
+  error "missing signature bundle for ${archive_name}"
 elif ! command -v cosign >/dev/null 2>&1; then
-  warn "cosign not installed — skipping signature verification. Install: https://docs.sigstore.dev/cosign/installation/"
+  error "cosign is required to verify the archive"
 else
   note "verifying cosign signature for ${archive_name}"
   if cosign verify-blob \
-    --certificate-identity-regexp '^https://github\.com/officialunofficial/kit/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$' \
+    --certificate-identity "https://github.com/officialunofficial/kit/.github/workflows/release.yml@refs/tags/v${version}" \
     --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
     --bundle "${archive}.cosign.bundle" \
     "$archive"; then
@@ -97,19 +96,16 @@ fi
 if [ "$skip_sha256sums" -eq 1 ]; then
   note "skipping SHA256SUMS check (--skip-sha256sums)"
 elif [ ! -f "${archive_dir}/SHA256SUMS" ]; then
-  warn "no SHA256SUMS found in ${archive_dir} — skipping hash check (expected for a local pre-flight build)"
+  error "missing SHA256SUMS"
 else
-  entry="$(grep " ${archive_name}\$" "${archive_dir}/SHA256SUMS" || true)"
-  if [ -z "$entry" ]; then
-    error "SHA256SUMS has no entry for ${archive_name}"
+  actual="$(sha256 "$archive" | awk '{print $1}')"
+  if awk -v name="$archive_name" -v hash="$actual" '
+    $2 == name { count++; if ($0 != hash "  " name) bad = 1 }
+    END { exit (count != 1 || bad) }
+  ' "${archive_dir}/SHA256SUMS"; then
+    note "SHA256SUMS matches ${archive_name}"
   else
-    expected="$(printf '%s' "$entry" | awk '{print $1}')"
-    actual="$(sha256 "$archive" | awk '{print $1}')"
-    if [ "$expected" != "$actual" ]; then
-      error "SHA256SUMS mismatch for ${archive_name}: expected ${expected}, got ${actual}"
-    else
-      note "SHA256SUMS matches ${archive_name}"
-    fi
+    error "expected one matching SHA256SUMS entry for ${archive_name}"
   fi
 fi
 
@@ -132,15 +128,6 @@ if [ -z "$bin" ]; then
 fi
 archive_root="$(dirname "$bin")"
 
-# ── version contract ────────────────────────────────────────────────────
-out="$("$bin" version)"
-expected="kit ${version}"
-if [ "$out" != "$expected" ]; then
-  error "version contract violated: got [$out], expected [$expected]"
-else
-  note "version contract OK: ${out}"
-fi
-
 # ── man page / completions present ──────────────────────────────────────
 for f in \
   "share/man/man1/kit.1" \
@@ -154,18 +141,7 @@ do
 done
 [ "$fail" -eq 0 ] && note "man page and completions present"
 
-# ── basic flow: init, keygen, add, commit ───────────────────────────────
-repo_dir="$(mktemp -d)"
-trap 'rm -rf "$work_dir" "$repo_dir"' EXIT
-(
-  cd "$repo_dir"
-  "$bin" init
-  "$bin" keygen
-  echo "hello" > README.md
-  "$bin" add README.md
-  "$bin" commit -m "smoke test commit"
-) || error "basic init/keygen/add/commit flow failed"
-[ "$fail" -eq 0 ] && note "basic init/keygen/add/commit flow OK"
+bash "$(dirname "$0")/basic-flow-smoke.sh" "$bin" "$version"
 
 if [ "$fail" -ne 0 ]; then
   echo "release-smoke: FAILED — see errors above" >&2
