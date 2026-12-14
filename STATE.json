@@ -1,6 +1,6 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-11 (Fri): unchanged. main red since 12-08 (af2f31ea). PR 366 (3e39257c) MERGEABLE/clean, all checks green; gh pr merge still 403 (GraphQL), so a person must merge it. 365 and 363 fail only on the red main; rebase and merge after 366 lands. 359 draft left open.",
+  "last_findings": "2026-12-14 (Mon): unchanged. main red since 12-08 (af2f31ea); Security: Rust also red today. PR 366 (3e39257c) MERGEABLE/clean, green; gh pr merge 403 (GraphQL), a person must merge it. 365, 363, 367, 368 blocked behind it; Dependabot bundle deferred until main is green. Commonware v2026.11.0 is still latest.",
   "lessons": [
     "A setup-step failure from a download 503 is an infra flake; rerun_failed_jobs via actions_run_trigger instead of changing code.",
     "Run cargo fmt from rust/, not the repo root; the root has no workspace and fails silently in a chained command. Per-crate clippy without features finds dead code that --all-features hides.",
