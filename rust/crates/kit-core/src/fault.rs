@@ -41,25 +41,24 @@ fn with_failures<T>(f: impl FnOnce(&AtomicU8) -> T) -> T {
 #[must_use = "the failure ends when the guard drops"]
 pub fn fail_writes(site: Site) -> Guard {
     with_failures(|sites| sites.fetch_or(site as u8, Ordering::SeqCst));
-    Guard {
+    Guard(
         site,
         #[cfg(test)]
-        thread_bound: std::marker::PhantomData,
-    }
+        std::marker::PhantomData,
+    )
 }
 
 /// Ends an injected failure when dropped.
 #[derive(Debug)]
-pub struct Guard {
-    site: Site,
+pub struct Guard(
+    Site,
     // A thread-local fault must clear on the thread that set it.
-    #[cfg(test)]
-    thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
-}
+    #[cfg(test)] std::marker::PhantomData<std::rc::Rc<()>>,
+);
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        with_failures(|sites| sites.fetch_and(!(self.site as u8), Ordering::SeqCst));
+        with_failures(|sites| sites.fetch_and(!(self.0 as u8), Ordering::SeqCst));
     }
 }
 
