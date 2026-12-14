@@ -831,3 +831,98 @@ fn an_interrupt_in_the_attestation_phase_ends_the_push_as_interrupted() {
     let report = kit_sync::push(dir.path(), &TransportSource::new(&tx), &options()).unwrap();
     assert_eq!(report.attestations_pushed, 1);
 }
+
+#[test]
+fn a_small_append_flattens_a_linked_log_and_keeps_the_old_pack_order() {
+    let tx = kit_transport_memory::MemoryTransport::new();
+    let (tip, _) = attestation_fetch::code(&tx);
+    let mut expected = Vec::new();
+    for i in 0..15 {
+        let bytes = attestation_fetch::git_locator_envelope(
+            tip,
+            "git-bridge",
+            &format!("https://example.org/old/{i}"),
+        );
+        let pack = kit_attest::pack::build(&[&bytes], 4096).unwrap();
+        expected.push(hash::hash(&pack));
+        attestation_fetch::append(&tx, &pack);
+    }
+    let old = tx.read_ref(ATTESTMAP_REF).unwrap().unwrap();
+    let (dir, _) = local(&tx, "example.com/new/v1");
+    let mut opts = options();
+    opts.control.authority = Some(&UpdateOnly);
+    let report = kit_sync::push(dir.path(), &TransportSource::new(&tx), &opts).unwrap();
+    assert_eq!(report.attestations_pushed, 1);
+    let read = |id| {
+        let key = PackKey::new(id);
+        let bytes = tx.download_blob(&key, None, 1 << 20).unwrap();
+        key.verify_bytes(&bytes).unwrap();
+        kit_core::transfer::decode_packlist(&bytes).unwrap()
+    };
+    let node = read(tx.read_ref(ATTESTMAP_REF).unwrap().unwrap());
+    assert!(node.prev.is_none());
+    assert_eq!(node.packs.len(), 16);
+    assert_eq!(node.packs[..15], expected);
+    assert!(read(old).prev.is_some());
+}
+
+#[test]
+fn larger_indexes_and_small_upload_limits_keep_the_link() {
+    for (count, limit) in [(128, 1 << 20), (40, 1024)] {
+        let tx = kit_transport_memory::MemoryTransport::new();
+        let (tip, _) = attestation_fetch::code(&tx);
+        let (dir, _) = local(&tx, "example.com/new/v1");
+        let pack = kit_attest::pack::build(&[&attestation_fetch::envelope(tip)], 4096).unwrap();
+        let key = hash::hash(&pack);
+        tx.upload_blob(&pack, &PackKey::new(key), None).unwrap();
+        let previous = kit_core::transfer::encode_packlist(None, &vec![key; count]).unwrap();
+        let head = hash::hash(&previous);
+        tx.upload_blob(&previous, &PackKey::new(head), None)
+            .unwrap();
+        tx.update_ref(ATTESTMAP_REF, RefWriteCondition::Missing, &head)
+            .unwrap();
+        let source = Gated {
+            source: &TransportSource::new(&tx),
+            barrier: &std::sync::Barrier::new(1),
+            first: std::cell::Cell::new(false),
+            limits: kit_core::protocol::UploadLimits {
+                max_pack_bytes: Some(limit),
+                ..Default::default()
+            },
+            deny_compaction: false,
+            members_only: true,
+            hook: None,
+        };
+        let report = kit_sync::push(dir.path(), &source, &options()).unwrap();
+        assert_eq!(report.attestations_pushed, 1);
+        let id = tx.read_ref(ATTESTMAP_REF).unwrap().unwrap();
+        let bytes = tx.download_blob(&PackKey::new(id), None, limit).unwrap();
+        let node = kit_core::transfer::decode_packlist(&bytes).unwrap();
+        assert_eq!(node.prev, Some(head));
+        assert_eq!(node.packs.len(), 1);
+    }
+}
+
+#[test]
+fn an_append_refuses_a_well_formed_predecessor_under_the_wrong_key() {
+    let tx = kit_transport_memory::MemoryTransport::new();
+    attestation_fetch::code(&tx);
+    let (dir, _) = local(&tx, "example.com/new/v1");
+    let wrong = [3; 32];
+    let previous = kit_core::transfer::encode_packlist(None, &[]).unwrap();
+    tx.upload_pack(
+        &kit_core::protocol::SliceBody(&previous),
+        &PackKey::new(wrong),
+        None,
+    )
+    .unwrap();
+    let node = kit_core::transfer::encode_packlist(Some(wrong), &[]).unwrap();
+    let head = hash::hash(&node);
+    tx.upload_blob(&node, &PackKey::new(head), None).unwrap();
+    tx.update_ref(ATTESTMAP_REF, RefWriteCondition::Missing, &head)
+        .unwrap();
+    let report = kit_sync::push(dir.path(), &TransportSource::new(&tx), &options()).unwrap();
+    assert_eq!(report.attestations_pushed, 0);
+    assert!(!report.attestation_warnings.is_empty());
+    assert_eq!(tx.read_ref(ATTESTMAP_REF).unwrap(), Some(head));
+}

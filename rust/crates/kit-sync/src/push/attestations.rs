@@ -256,7 +256,7 @@ fn publish(
             for pack in group {
                 pack.upload(tx)?;
             }
-            append(tx, &keys, true)?;
+            append(tx, &keys, max)?;
         }
         if !record.warned {
             report.attestation_warnings.push(PERMANENCE_WARNING.into());
@@ -276,11 +276,7 @@ fn publish(
 
 // Append one ticket-sized group. A deep or large log can use one small linked
 // node while compaction builds a replacement; each intermediate ref stays valid.
-fn append(
-    tx: &PushContext<'_>,
-    added: &[Hash],
-    rebaseline: bool,
-) -> Result<(Hash, Vec<Hash>), Failure> {
+fn append(tx: &PushContext<'_>, added: &[Hash], max: u64) -> Result<(Hash, Vec<Hash>), Failure> {
     for _ in 0..super::packmap::PACKMAP_CAS_ATTEMPTS {
         let prior = tx.read_ref(ATTESTMAP_REF)?;
         let (depth, mut packs) = chain(tx, prior)?;
@@ -299,7 +295,11 @@ fn append(
             );
         }
         packs.extend_from_slice(&new);
-        let baseline = rebaseline && depth >= 64 && packs.len() <= 4096;
+        // Each predecessor costs a serial download. For small lists, spend
+        // at most 4 KiB on the full index even for an incremental fetch.
+        // Larger lists keep the depth rule to bound repeated metadata.
+        let small = transfer::packlist_node_bound(packs.len() as u64) <= max.min(4 * 1024);
+        let baseline = small || (depth >= 64 && packs.len() <= 4096);
         let bytes = transfer::encode_packlist(
             if baseline { None } else { prior },
             if baseline { &packs } else { &new },
@@ -358,7 +358,7 @@ fn compact_log(
                 append(
                     tx,
                     &added.iter().map(|pack| pack.id).collect::<Vec<_>>(),
-                    true,
+                    max,
                 )?;
             }
             return Ok(());
@@ -924,7 +924,7 @@ mod tests {
         transport
             .update_ref(ATTESTMAP_REF, RefWriteCondition::Missing, &prior.unwrap())
             .unwrap();
-        assert!(append(&context, &[[2; 32]], true).is_err());
+        assert!(append(&context, &[[2; 32]], PACK_BODY_LIMIT).is_err());
         assert_eq!(transport.read_ref(ATTESTMAP_REF).unwrap(), prior);
     }
 }
