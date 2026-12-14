@@ -1,8 +1,11 @@
 # kit specifications
 
 The authoritative wire-format, on-disk, and subsystem specifications.
-Each spec carries its own `status` in its front matter: `draft` or
-`stable`, then `normative` or `advisory` (SPEC-CONVENTIONS §2.1).
+Each spec declares its [status](SPEC-CONVENTIONS.md#21-frontmatter-status)
+in the front matter. `draft` or `stable` describes maturity. `normative` or
+`advisory` describes whether the requirements bind implementations.
+A draft can define required behavior. A local record can be authoritative
+even when peers never exchange it.
 
 [FORMAL.md](../FORMAL.md) maps spec clauses to the formal models and
 proofs that check them, with each result's bounds.
@@ -21,17 +24,17 @@ proofs that check them, with each result's bounds.
 - [SPEC-HISTORY-ORDER](SPEC-HISTORY-ORDER.md) &mdash; bounded timestamp/discovery all-parent traversal order and reducer snapshot format.
 - [SPEC-HISTORY-PROOF](SPEC-HISTORY-PROOF.md) &mdash; MMB-based history proofs for light-client verification.
 - [SPEC-HTTP-OBJECTS](SPEC-HTTP-OBJECTS.md) &mdash; HTTP object serving, published-view access, and disclosure proofs.
-- [SPEC-INDEX](SPEC-INDEX.md) &mdash; repo-local staging-area index (advisory, not exchanged).
+- [SPEC-INDEX](SPEC-INDEX.md) &mdash; durable local staging choices and disposable stat data.
 - [SPEC-KEYSTORE](SPEC-KEYSTORE.md) &mdash; key vault interface, backends, and `kit key` CLI surface.
 - [SPEC-MERKLE-OBJECTS](SPEC-MERKLE-OBJECTS.md) &mdash; merkelized ChunkedBlob and Tree object hashing.
 - [SPEC-OBJECTS](SPEC-OBJECTS.md) &mdash; on-disk object model and canonical serialization over BLAKE3 IDs.
 - [SPEC-PACKFILE](SPEC-PACKFILE.md) &mdash; packfile and local pack index formats.
 - [SPEC-REFS](SPEC-REFS.md) &mdash; ref names, storage, and CAS update variants.
-- [SPEC-RELEASE-THRESHOLD](SPEC-RELEASE-THRESHOLD.md) &mdash; BLS threshold signatures for release-party attestation.
+- [SPEC-RELEASE-THRESHOLD](SPEC-RELEASE-THRESHOLD.md) &mdash; proposed BLS threshold release signatures. This repository does not implement them.
 - [SPEC-RERERE](SPEC-RERERE.md) &mdash; draft local cache of recorded conflict resolutions (`rr-cache/`).
 - [SPEC-PATCH](SPEC-PATCH.md) &mdash; draft patch text, application and mailbox rules for `kit apply` and `kit am`.
 - [SPEC-RPC](SPEC-RPC.md) &mdash; shared stdio protobuf framing for subprocess protocols.
-- [SPEC-SHALLOW](SPEC-SHALLOW.md) &mdash; draft design of shallow clone: the hash-anchored history boundary, `.kit/shallow`, and the window request.
+- [SPEC-SHALLOW](SPEC-SHALLOW.md) &mdash; shallow clone and fetch with the hash-anchored history boundary, `.kit/shallow`, and the window request.
 - [SPEC-SIGNING](SPEC-SIGNING.md) &mdash; commit / remix / tag signing hashes and verification.
 - [SPEC-SPARSE-CHECKOUT](SPEC-SPARSE-CHECKOUT.md) &mdash; verifiable server-side sparse checkout over HTTP/S3.
 - [SPEC-TRANSPORT](SPEC-TRANSPORT.md) &mdash; transport verbs and wire protocols (file, SSH, HTTP via SPEC-TRANSPORT-CONNECT, S3, memory).

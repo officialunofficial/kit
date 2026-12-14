@@ -174,6 +174,10 @@ fn a_clone_with_a_depth_holds_the_last_commits() {
 fn a_deepen_and_an_unshallow_fill_the_history() {
     let fx = Fixture::new();
     ok(&fx.shallow_clone("1"), "clone --depth 1");
+    let verify = || fx.run(&fx.clone_dir(), &["verify", "--full", "HEAD"]);
+    let out = verify();
+    assert!(!out.status.success(), "--full needs the whole history");
+    assert!(stderr(&out).contains("--unshallow"), "{}", stderr(&out));
     ok(
         &fx.run(&fx.clone_dir(), &["fetch", "--deepen", "1"]),
         "fetch --deepen 1",
@@ -188,6 +192,7 @@ fn a_deepen_and_an_unshallow_fill_the_history() {
     assert_eq!(fx.subjects(), ["c3", "c2", "c1"]);
     assert_eq!(fx.is_shallow(&fx.clone_dir()), "false");
     assert!(!fx.clone_dir().join(".kit/shallow").exists());
+    ok(&verify(), "verify --full HEAD after unshallow");
 
     let out = fx.run(&fx.clone_dir(), &["fetch", "--unshallow"]);
     assert!(!out.status.success(), "a full repository cannot unshallow");

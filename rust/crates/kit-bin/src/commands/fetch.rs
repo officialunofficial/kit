@@ -80,7 +80,7 @@ struct FetchOpts {
 /// shallow repository keeps the depth of each branch.
 #[derive(Debug, clap::Args)]
 struct ShallowFlags {
-    /// Fetch the last N commits of each remote branch, and record the
+    /// Fetch N generations from each remote tip and record the
     /// boundary in `.kit/shallow`.
     #[arg(long, value_name = "N", value_parser = super::clone::depth_parser(),
           conflicts_with_all = ["deepen", "unshallow"])]

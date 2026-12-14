@@ -333,9 +333,11 @@ T - mtime < grace
 using the on-disk `mtime` of the object file or its pack. This holds because a gc whose
 mark precedes the publication read `now <= T`, so it keeps every such
 object, and a gc whose mark follows the publication sees the new ref as a
-root. The bound is tight: with `T - mtime <= grace` instead, a gc can
-delete an object at the boundary (the model's `mutBoundedLax` mutant and
-`boundaryLossTest`). Consequences:
+root. Equality allows a sweep to delete an object at the boundary.
+With ten seconds of grace, a mark at age nine keeps an unreferenced
+object. A mark at age ten can remove it before the writer publishes
+its ref. See `an_unreachable_object_expires_at_the_grace_boundary` in
+[the sweep tests](../../rust/crates/kit-core/src/ops/gc.rs).
 
 - A writer outside gc's lock set MUST NOT rely on the duration of its own
   write-to-publish window to meet this condition, because a skipped

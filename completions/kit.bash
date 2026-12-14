@@ -24,7 +24,7 @@ _kit_complete() {
         fi
     fi
 
-    local subcommands="init add rm mv restore reset hash cat cat-file show tree ls-tree ls-files rev-parse rev-list merge-base show-ref for-each-ref symbolic-ref update-ref ref commit log reflog status diff branch checkout switch clean tag config merge push pull fetch stash clone remote key grant epoch visibility keygen cherry-pick revert rebase bisect rerere gc grep shortlog range-diff archive describe apply am worktree sparse-checkout serve mcp git blame prove verify verify-proof closure attest verify-attest self version help"
+    local subcommands="init add rm mv restore reset hash cat cat-file show tree ls-tree ls-files rev-parse rev-list merge-base show-ref for-each-ref symbolic-ref update-ref ref commit log reflog status diff branch checkout switch clean tag config merge push pull fetch stash clone remote key grant epoch visibility keygen cherry-pick revert rebase bisect rerere gc grep shortlog range-diff archive describe apply am worktree sparse-checkout serve mcp git blame prove verify verify-proof closure attest verify-attest trust self version help"
     # Top-level flags. --version/-V are aliases of the `version` subcommand.
     local top_flags="--help -h --version -V"
 
@@ -216,6 +216,20 @@ _kit_complete() {
         prove)
             COMPREPLY=( $(compgen -W "--chunk --range -o --output --format --help" -- "$cur") )
             ;;
+        trust)
+            if [[ $cword -eq 2 ]]; then
+                COMPREPLY=( $(compgen -W "add list remove --help" -- "$cur") )
+            else
+                case "${words[2]}" in
+                    add) COMPREPLY=( $(compgen -W "--kind --force --trust-roots --help" -- "$cur") ) ;;
+                    list) COMPREPLY=( $(compgen -W "--json --trust-roots --help" -- "$cur") ) ;;
+                    remove) COMPREPLY=( $(compgen -W "--yes --trust-roots --help" -- "$cur") ) ;;
+                esac
+            fi
+            ;;
+        verify)
+            COMPREPLY=( $(compgen -W "--full --trusted --trust-roots --help" -- "$cur") )
+            ;;
         verify-proof)
             COMPREPLY=( $(compgen -W "--expect-path --trusted --trust-roots --format --payload-out --help" -- "$cur") )
             ;;
@@ -255,7 +269,7 @@ _kit_complete() {
             COMPREPLY=( $(compgen -W "--commit --algorithm --signer --predicate-type --predicate-file --additional-signer --external-signer-arg --help" -- "$cur") )
             ;;
         verify-attest)
-            COMPREPLY=( $(compgen -W "--commit --trust-roots --algorithm --help" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--commit --trust-roots --algorithm --predicate-type --format --help" -- "$cur") )
             ;;
         switch)
             COMPREPLY=( $(compgen -W "-c -C - @{-1} --help" -- "$cur") )

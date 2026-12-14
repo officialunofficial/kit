@@ -148,24 +148,24 @@ fn write_jcs_number(out: &mut String, n: &serde_json::Number) -> Result<(), Erro
 }
 
 /// Format an IEEE-754 `f64` per ECMA-262 §7.1.12.1 / RFC 8785 §3.2.2.3.
-fn write_jcs_f64(out: &mut String, f: f64) -> Result<(), Error> {
-    if !f.is_finite() {
+fn write_jcs_f64(out: &mut String, value: f64) -> Result<(), Error> {
+    if !value.is_finite() {
         return Err(Error::PredicateNotJsonObject);
     }
-    if f == 0.0 {
+    if value == 0.0 {
         out.push('0');
         return Ok(());
     }
-    let v = if f < 0.0 {
+    let magnitude = if value.is_sign_negative() {
         out.push('-');
-        -f
+        -value
     } else {
-        f
+        value
     };
 
     // Rust's `{:e}` emits the shortest round-trip decimal significand and
     // base-10 exponent (e.g. "1.5e0", "1e21", "1e-7").
-    let sci = format!("{v:e}");
+    let sci = format!("{magnitude:e}");
     let Some((mantissa, exp_str)) = sci.split_once('e') else {
         return Err(Error::PredicateNotJsonObject);
     };
@@ -181,27 +181,27 @@ fn write_jcs_f64(out: &mut String, f: f64) -> Result<(), Error> {
         digits.pop();
     }
 
-    let k = i32::try_from(digits.len()).map_err(|_| Error::PredicateNotJsonObject)?;
-    let n = exp + 1;
+    let digit_count = i32::try_from(digits.len()).map_err(|_| Error::PredicateNotJsonObject)?;
+    let point = exp + 1;
 
-    if k <= n && n <= 21 {
+    if digit_count <= point && point <= 21 {
         out.push_str(&digits);
-        for _ in 0..(n - k) {
+        for _ in 0..(point - digit_count) {
             out.push('0');
         }
-    } else if 0 < n && n <= 21 {
-        let split = usize::try_from(n).map_err(|_| Error::PredicateNotJsonObject)?;
+    } else if 0 < point && point <= 21 {
+        let split = usize::try_from(point).map_err(|_| Error::PredicateNotJsonObject)?;
         out.push_str(&digits[..split]);
         out.push('.');
         out.push_str(&digits[split..]);
-    } else if -6 < n && n <= 0 {
+    } else if -6 < point && point <= 0 {
         out.push_str("0.");
-        for _ in 0..(-n) {
+        for _ in 0..(-point) {
             out.push('0');
         }
         out.push_str(&digits);
     } else {
-        if k == 1 {
+        if digit_count == 1 {
             out.push_str(&digits);
         } else {
             out.push_str(&digits[..1]);
@@ -209,12 +209,12 @@ fn write_jcs_f64(out: &mut String, f: f64) -> Result<(), Error> {
             out.push_str(&digits[1..]);
         }
         out.push('e');
-        let e = n - 1;
-        if e >= 0 {
+        let exponent = point - 1;
+        if exponent >= 0 {
             out.push('+');
-            let _ = write!(out, "{e}");
+            let _ = write!(out, "{exponent}");
         } else {
-            let _ = write!(out, "{e}");
+            let _ = write!(out, "{exponent}");
         }
     }
     Ok(())
@@ -501,6 +501,16 @@ mod tests {
             "{\"big_uint\":18446744073709551615,\"e20\":100000000000000000000,\"e21\":1e+21,\
              \"em6\":0.000001,\"em7\":1e-7,\"frac\":4.5,\"int\":-42,\"neg_zero\":0,\
              \"sci\":1e+30,\"small\":1e-27,\"zero\":0}"
+        );
+    }
+
+    #[test]
+    fn canonicalize_predicate_formats_signed_fractions() {
+        let input = br#"{"a": -4.5, "b": -1e-7, "c": -1e+21, "d": 0.5, "e": -0.5}"#;
+        let got = String::from_utf8(canonicalize_predicate_jcs(input).unwrap()).unwrap();
+        assert_eq!(
+            got,
+            "{\"a\":-4.5,\"b\":-1e-7,\"c\":-1e+21,\"d\":0.5,\"e\":-0.5}"
         );
     }
 

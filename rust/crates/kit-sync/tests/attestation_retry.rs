@@ -794,3 +794,325 @@ fn retention_usage_path(layout: &kit_core::layout::RepoLayout) -> std::path::Pat
         .join(".fetched")
         .join(format!("{}.usage", kit_core::to_hex(&hash(b"origin"))))
 }
+
+#[test]
+fn interrupted_publication_resumes_with_provenance_for_every_envelope() {
+    struct StopAfterFirstWrite(std::path::PathBuf);
+    impl kit_sync::Observer<kit_sync::SyncEvent> for StopAfterFirstWrite {
+        fn cancelled(&self) -> bool {
+            self.0.is_file()
+        }
+    }
+
+    let tx = kit_transport_memory::MemoryTransport::new();
+    let (tip, _) = attestation_fetch::code(&tx);
+    let entries: Vec<_> = (0..65)
+        .map(|n| {
+            attestation_fetch::git_locator_envelope(
+                tip,
+                "git-bridge",
+                &format!("https://example.org/repo/{n}"),
+            )
+        })
+        .collect();
+    let refs: Vec<_> = entries.iter().map(Vec::as_slice).collect();
+    attestation_fetch::append(&tx, &kit_attest::pack::build(&refs, 1 << 20).unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let layout = kit_sync::init_clone_dir(temp.path(), &remote()).unwrap();
+    let fetch = |observer: &dyn kit_sync::Observer<kit_sync::SyncEvent>| {
+        kit_sync::fetch(
+            temp.path(),
+            &TransportSource::new(&tx),
+            "origin",
+            &kit_sync::SyncOptions::default(),
+            observer,
+        )
+    };
+    let path = |bytes: &[u8]| kit_attest::store::envelope_path(&layout, &tip, &hash(bytes));
+    assert!(matches!(
+        fetch(&StopAfterFirstWrite(path(&entries[0]))),
+        Err(kit_sync::SyncError::Interrupted)
+    ));
+    let saved = kit_attest::store::list(&layout, &tip).unwrap().len();
+    assert!(saved > 0 && saved < entries.len());
+    for bytes in &entries {
+        assert!(kit_sync::attestation_records::fetched_path(&layout, &hash(bytes)).is_file());
+    }
+    let report = fetch(&kit_sync::NoopObserver).unwrap();
+    assert!(report.attestation_warnings.is_empty());
+    assert_eq!(report.attestations_stored, entries.len() - saved);
+    for bytes in &entries {
+        assert_eq!(&std::fs::read(path(bytes)).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_directory_cannot_stand_in_for_a_provenance_marker() {
+    let tx = kit_transport_memory::MemoryTransport::new();
+    let (tip, _) = attestation_fetch::code(&tx);
+    let bytes = attestation_fetch::envelope(tip);
+    attestation_fetch::append(&tx, &kit_attest::pack::build(&[&bytes], 4096).unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let layout = kit_sync::init_clone_dir(temp.path(), &remote()).unwrap();
+    let marker = kit_sync::attestation_records::fetched_path(&layout, &hash(&bytes));
+    std::fs::create_dir_all(&marker).unwrap();
+    let fetch = || {
+        kit_sync::fetch(
+            temp.path(),
+            &TransportSource::new(&tx),
+            "origin",
+            &kit_sync::SyncOptions::default(),
+            &kit_sync::NoopObserver,
+        )
+        .unwrap()
+    };
+    let report = fetch();
+    assert_eq!(report.attestations_stored, 0);
+    assert!(!report.attestation_warnings.is_empty());
+    assert!(!kit_attest::store::envelope_path(&layout, &tip, &hash(&bytes)).exists());
+    std::fs::remove_dir(&marker).unwrap();
+    assert_eq!(fetch().attestations_stored, 1);
+    assert!(marker.is_file());
+}
+
+#[test]
+fn a_bad_trailer_publishes_nothing_before_or_after_spilling_to_disk() {
+    for padding in [0, 70_000] {
+        let tx = kit_transport_memory::MemoryTransport::new();
+        let (tip, _) = attestation_fetch::code(&tx);
+        let mut env = kit_attest::envelope::decode(&attestation_fetch::envelope(tip)).unwrap();
+        env.payload.extend(std::iter::repeat_n(b' ', padding));
+        let bytes = env.encode().unwrap().into_bytes();
+        let mut pack = kit_attest::pack::build(&[&bytes], 1 << 20).unwrap();
+        // Publish under the correct outer key for a pack with a bad inner digest.
+        *pack.last_mut().unwrap() ^= 1;
+        attestation_fetch::append(&tx, &pack);
+        let temp = tempfile::tempdir().unwrap();
+        let layout = kit_sync::init_clone_dir(temp.path(), &remote()).unwrap();
+        let fetch = || {
+            kit_sync::fetch(
+                temp.path(),
+                &TransportSource::new(&tx),
+                "origin",
+                &kit_sync::SyncOptions::default(),
+                &kit_sync::NoopObserver,
+            )
+            .unwrap()
+        };
+        let report = fetch();
+        assert_eq!(report.attestations_rejected, 1);
+        assert_eq!(report.attestations_stored, 0);
+        let dest = kit_attest::store::envelope_path(&layout, &tip, &hash(&bytes));
+        let marker = kit_sync::attestation_records::fetched_path(&layout, &hash(&bytes));
+        assert!(!dest.exists() && !marker.exists());
+        *pack.last_mut().unwrap() ^= 1;
+        attestation_fetch::append(&tx, &pack);
+        assert_eq!(fetch().attestations_stored, 1);
+        assert!(marker.is_file());
+        assert_eq!(std::fs::read(dest).unwrap(), bytes);
+    }
+}
+
+mod parallel {
+    use super::*;
+    use std::sync::Mutex;
+    struct Reads<'a> {
+        source: TransportSource<'a>,
+        keys: Vec<PackKey>,
+        calls: Mutex<Vec<usize>>,
+        probe_limits: Option<usize>,
+    }
+    impl RemoteSource for Reads<'_> {
+        fn parallel_download_source(&self) -> Option<&(dyn RemoteSource + Sync)> {
+            Some(self)
+        }
+        fn supports_attestations(&self) -> bool {
+            true
+        }
+        fn list_branches(&self) -> Result<Vec<Ref>, SourceError> {
+            self.source.list_branches()
+        }
+        fn list_refs(&self, prefix: &str) -> Result<Vec<Ref>, SourceError> {
+            self.source.list_refs(prefix)
+        }
+        fn read_ref(&self, name: &str) -> Result<Option<Hash>, SourceError> {
+            self.source.read_ref(name)
+        }
+        fn download_blob(&self, key: &PackKey, name: &str) -> Result<Vec<u8>, SourceError> {
+            self.source.download_blob(key, name)
+        }
+        fn download_pack(
+            &self,
+            key: &PackKey,
+            name: &str,
+            sink: &mut dyn PackSink,
+        ) -> Result<(), SourceError> {
+            if let Some(i) = self.keys.iter().position(|k| k == key) {
+                let mut calls = self.calls.lock().unwrap();
+                let first = !calls.contains(&i);
+                calls.push(i);
+                if let Some(defer) = self.probe_limits {
+                    let cap = kit_core::protocol::PACK_BODY_LIMIT;
+                    assert!(sink.cancellation().is_some());
+                    let limit = if first && i < 4 { cap / 4 } else { cap };
+                    // A fresh attempt discards the previous body. Probe the
+                    // actual sink limit without allocating a multi-GiB body.
+                    sink.begin(Some(limit)).unwrap();
+                    if i == defer && first {
+                        assert!(sink.begin(Some(limit + 1)).is_err());
+                        assert!(sink.write(&[0]).is_err());
+                        return Err(SourceError::ProtocolError);
+                    }
+                    if defer == 0 && i == 1 {
+                        return Err(SourceError::ProtocolError);
+                    }
+                    if i == 2 && !first {
+                        return self.source.download_pack(&self.keys[0], name, sink);
+                    }
+                    return self.source.download_pack(key, name, sink);
+                }
+                if i == 1 && first {
+                    return Err(SourceError::ProtocolError);
+                }
+                if i == 3 {
+                    // Return another valid pack under the requested key.
+                    return self.source.download_pack(&self.keys[0], name, sink);
+                }
+            }
+            self.source.download_pack(key, name, sink)
+        }
+    }
+
+    fn fixture(tx: &kit_transport_memory::MemoryTransport) -> (Reads<'_>, Hash, Vec<Hash>) {
+        let (tip, _) = attestation_fetch::code(tx);
+        let mut keys = Vec::new();
+        let mut entries = Vec::new();
+        for n in 0..6 {
+            let env = attestation_fetch::git_locator_envelope(
+                tip,
+                "git-bridge",
+                &format!("https://example.org/repo/{n}"),
+            );
+            let pack = kit_attest::pack::build(&[&env], 4096).unwrap();
+            attestation_fetch::append(tx, &pack);
+            keys.push(PackKey::from_hash(hash(&pack)));
+            entries.push(hash(&env));
+        }
+        let reads = Reads {
+            source: TransportSource::new(tx),
+            keys,
+            calls: Mutex::default(),
+            probe_limits: None,
+        };
+        (reads, tip, entries)
+    }
+
+    #[test]
+    fn cancellation_discards_the_batch_and_small_budgets_read_one_pack() {
+        struct Stop<'a>(&'a Mutex<Vec<usize>>);
+        impl kit_sync::Observer<kit_sync::SyncEvent> for Stop<'_> {
+            fn cancelled(&self) -> bool {
+                !self.0.lock().unwrap().is_empty()
+            }
+        }
+        for (budget, count) in [
+            (kit_attest::pack::MAX_FETCH_DECODED_BYTES, 4),
+            (kit_attest::pack::MAX_PACK_DECODED_BYTES, 1),
+        ] {
+            let tx = kit_transport_memory::MemoryTransport::new();
+            let (reads, tip, _) = fixture(&tx);
+            let temp = tempfile::tempdir().unwrap();
+            let layout = kit_sync::init_clone_dir(temp.path(), &remote()).unwrap();
+            let mut options = kit_sync::SyncOptions::default();
+            options.attestation_decode_bytes = budget;
+            let result =
+                kit_sync::fetch(temp.path(), &reads, "origin", &options, &Stop(&reads.calls));
+            assert!(matches!(result, Err(kit_sync::SyncError::Interrupted)));
+            assert_eq!(reads.calls.lock().unwrap().len(), count);
+            assert!(kit_attest::store::list(&layout, &tip).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn serial_fallback_preserves_a_later_download_error() {
+        let tx = kit_transport_memory::MemoryTransport::new();
+        let (mut reads, _, _) = fixture(&tx);
+        reads.probe_limits = Some(0);
+        let temp = tempfile::tempdir().unwrap();
+        kit_sync::init_clone_dir(temp.path(), &remote()).unwrap();
+        let report = kit_sync::fetch(
+            temp.path(),
+            &reads,
+            "origin",
+            &kit_sync::SyncOptions::default(),
+            &kit_sync::NoopObserver,
+        )
+        .unwrap();
+        assert_eq!(report.attestations_stored, 1);
+        assert_eq!(report.attestations_rejected, 0);
+        assert!(!report.attestation_warnings.is_empty());
+        let mut calls = reads.calls.into_inner().unwrap();
+        calls[..4].sort_unstable();
+        assert_eq!(calls, [0, 1, 2, 3, 0]);
+    }
+
+    #[test]
+    fn oversized_parallel_header_releases_later_spools_and_rechecks_serially() {
+        let tx = kit_transport_memory::MemoryTransport::new();
+        let (mut reads, tip, entries) = fixture(&tx);
+        reads.probe_limits = Some(1);
+        let temp = tempfile::tempdir().unwrap();
+        let layout = kit_sync::init_clone_dir(temp.path(), &remote()).unwrap();
+        let report = kit_sync::fetch(
+            temp.path(),
+            &reads,
+            "origin",
+            &kit_sync::SyncOptions::default(),
+            &kit_sync::NoopObserver,
+        )
+        .unwrap();
+        assert_eq!(report.attestations_stored, 5);
+        assert_eq!(report.attestations_rejected, 1);
+        for (i, id) in entries.iter().enumerate() {
+            assert_eq!(
+                kit_attest::store::envelope_path(&layout, &tip, id).is_file(),
+                i != 2
+            );
+        }
+        let mut calls = reads.calls.into_inner().unwrap();
+        calls[..4].sort_unstable();
+        assert_eq!(calls, [0, 1, 2, 3, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn stop_at_the_first_failed_key_and_retry_in_order() {
+        let tx = kit_transport_memory::MemoryTransport::new();
+        let (reads, tip, entries) = fixture(&tx);
+        let temp = tempfile::tempdir().unwrap();
+        let layout = kit_sync::init_clone_dir(temp.path(), &remote()).unwrap();
+        let fetch = || {
+            kit_sync::fetch(
+                temp.path(),
+                &reads,
+                "origin",
+                &kit_sync::SyncOptions::default(),
+                &kit_sync::NoopObserver,
+            )
+            .unwrap()
+        };
+        let saved =
+            |i: usize| kit_attest::store::envelope_path(&layout, &tip, &entries[i]).is_file();
+        let first = fetch();
+        assert_eq!(first.attestations_stored, 1);
+        assert!(saved(0) && !(1..6).any(saved));
+        assert_eq!(reads.calls.lock().unwrap().len(), 4);
+        let retry = fetch();
+        assert_eq!(retry.attestations_stored, 4);
+        assert_eq!(retry.attestations_rejected, 1);
+        assert!(!saved(3));
+        assert_eq!(fetch().attestations_stored, 0);
+        let mut calls = reads.calls.into_inner().unwrap();
+        calls.sort_unstable();
+        assert_eq!(calls, [0, 1, 1, 2, 2, 3, 3, 4, 5]);
+    }
+}

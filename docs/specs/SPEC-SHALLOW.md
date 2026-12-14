@@ -7,10 +7,9 @@ audience: implementers of shallow clone, fetch depth and the commands that walk 
 
 # SPEC-SHALLOW: shallow clone and the history boundary
 
-Status: **Draft, normative.** Every step of §11 is in the tree: `kit clone
---depth`, the fetch flags, the push rule of §7 and the behavior of §6. The
-THREAT-MODEL text of §9 is in THREAT-MODEL.md §3.1. It stays a draft until a
-release ships it.
+Status: **Draft, normative.** kit 0.12.0 supports `kit clone --depth`, the fetch
+flags, the push rule of §7 and the behavior of §6. See THREAT-MODEL.md §3.1
+for the trust assumptions.
 Scope: what a shallow repository holds, the trust model of its boundary, the
 boundary record, the protocol that fills it, and how each command behaves at
 the boundary. See SPEC-CONVENTIONS §2 for the keywords.

@@ -56,7 +56,8 @@ fn empty_attestation_log_has_bounded_fetch_cost() {
         .unwrap();
     let mut off = Vec::new();
     let mut on = Vec::new();
-    for pair in 0..6 {
+    // After warm-up, run each order ten times to balance drift.
+    for pair in 0..=20 {
         for enabled in if pair % 2 == 0 {
             [false, true]
         } else {
@@ -97,12 +98,21 @@ fn empty_attestation_log_has_bounded_fetch_cost() {
             }
         }
     }
-    off.sort_by(f64::total_cmp);
-    on.sort_by(f64::total_cmp);
+    let mut changes: Vec<_> = on
+        .iter()
+        .zip(&off)
+        .map(|(enabled, disabled)| 100.0 * (enabled / disabled - 1.0))
+        .collect();
     eprintln!(
-        "100k median off={:.6}s on={:.6}s overhead={:.3}%",
-        off[2],
-        on[2],
-        100.0 * (on[2] / off[2] - 1.0)
+        "100k median off={:.6}s on={:.6}s median paired change={:.3}%",
+        median(&mut off),
+        median(&mut on),
+        median(&mut changes)
     );
+}
+
+fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(f64::total_cmp);
+    let middle = values.len() / 2;
+    f64::midpoint(values[middle - 1], values[middle])
 }

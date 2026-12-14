@@ -1379,7 +1379,7 @@ remote and a push of a new branch are refused, and the remote is unchanged).
 ## No output names a commit beyond the boundary as verified
 
 **Always:** in a shallow repository, `verify` checks each commit of the window
-below the revision and prints a line that names the boundary, `verify --full`
+below the revision and names any boundary it reaches. `verify --full`
 fails with `DATAERR`, and `verify-attest` reports an attestation about a commit
 beyond the boundary as beyond it, in its final line and in the JSON
 `beyond_shallow_boundary` field. `git export` refuses a shallow repository

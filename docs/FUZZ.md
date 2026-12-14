@@ -1,6 +1,6 @@
 # Fuzzing
 
-kit ships a small number of **bounded property tests** that exercise the
+kit ships **bounded property tests** that exercise the
 binary parsers from adversarial inputs. They live in the `kit-fuzz`
 crate at `rust/fuzz/` and run in two modes:
 
@@ -91,6 +91,9 @@ from recurring.
 | `fuzz_targets/grants_spec.rs` | `libkit::grants::spec::parse_ttl`, `canonical_capabilities`, `canonical_audiences`, `canonical_ref_scopes` and `libkit::grants::parse_relying_parties` (never panic on any text; an answer is the same twice; a lifetime that parses is positive and at most 30 days; a capability set reads back from its token; canonical audiences and ref scopes stay the same when canonicalized again; a relying-party list has no id twice) |
 | `fuzz_targets/transfer_url.rs` | `libkit::transfer::scheme` (never panics on any text; an answer is the same twice; an accepted URL has the prefix of the scheme that it names; a refusal of a URL with `@`, `?` or `#` shows none of those characters) |
 | `fuzz_targets/absolute_config_home.rs` | `libkit::config::xdg_config_home` (a result is always absolute; a set `XDG_CONFIG_HOME` is never repaired; an absolute `HOME` gives `HOME/.config`) |
+| `fuzz_targets/attestation_pack.rs` | Decode fetch and push records and read a pack with a bounded decode budget. |
+| `fuzz_targets/local_pack_index.rs` | Read a local pack index without panicking on malformed bytes. |
+| `fuzz_targets/maintenance_stamp.rs` | Each accepted maintenance stamp encodes back to the same bytes. |
 
 Targets that exercise crate-private parser surfaces should expose a minimal
 `#[cfg(feature = "fuzzing")]` wrapper from that crate and enable the feature in
@@ -106,6 +109,9 @@ Each one has a fuzz target, or a written reason why it has none.
 
 | Parser | Fuzz target or reason |
 | ------ | --------------------- |
+| `kit_sync::attestation_records::Record::decode`, `kit_attest::pack::read` | `attestation_pack` |
+| `kit_core::store::fuzz_local_pack_index` | `local_pack_index` |
+| `kit_core::ops::gc::fuzz_maintenance_stamp` | `maintenance_stamp` |
 | `kit_attest::envelope::decode` | `envelope_decode` |
 | `kit_attest::grant` `Grant::parse`, `SignedHeader::parse`, `RepoScope` and `RefScope` `parse`, capability and visibility field `parse` | `grant_parse` |
 | `kit_attest::grant::text` `split_fields`, `decimal_u64`, `decimal_millis`, `hex32`, `audiences`; `Grant::parse_with_id`; `Capabilities::parse`; `RefFlags::parse`, `RefPattern::parse`, `RefScopes::parse`; `AcceptedSchemes::from_tokens`; `is_loopback_origin` | `grant_fields_parse` |
@@ -225,8 +231,7 @@ cargo test --manifest-path fuzz/Cargo.toml
 ```
 
 That runs the target bodies as ordinary unit tests with a seeded
-PRNG &mdash; ~30 cases total, each wall-clock capped so a regression that
-introduces an accidental loop aborts rather than hanging CI.
+PRNG. The harness checks elapsed time after each call. Only a process timeout can stop a call that never returns.
 
 For coverage-guided runs (nightly toolchain required):
 
@@ -306,18 +311,20 @@ Every target body must satisfy all six:
   (oversize counts, truncated headers, invalid modes, etc.) that
   random bytes rarely hit. Coverage-guided `cargo fuzz` runs fill in
   the rest.
-- Fuzz outputs are only checked for "no panic, no runaway". This does not
-  diff against a reference decoder.
+- Some targets check only that decoding returns without panic. Others check
+  round trips or agreement between implementations. Use independent golden
+  checks for format conformance.
 
 ## Adding a new target
 
 Use this checklist before landing a new target:
 
 - [ ] Pick a parser with a clear input → output contract.
-- [ ] Add the target body to `rust/fuzz/src/lib.rs` as a `pub fn
-      run_<name>(rng_seed: u64)` that enforces the six guardrails.
+- [ ] Add the target body to `rust/fuzz/src/lib.rs` as a function
+      `<name>_one_iteration(input: &[u8])` that enforces the six guardrails.
 - [ ] Add a libfuzzer shim under `fuzz_targets/<name>.rs` calling the
       same body.
+- [ ] Register the binary in `rust/fuzz/Cargo.toml` and document the parser and target above.
 - [ ] Add a `#[test]` shim that invokes the body with fixed seeds.
 - [ ] Add at least three hand-crafted fixed-seed cases: the happy path,
       one structural malformation, and one bounds-stress case

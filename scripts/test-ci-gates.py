@@ -39,6 +39,66 @@ def gate_jobs():
 
 
 class Gates(unittest.TestCase):
+    def test_mutation_shards_cover_the_full_range(self):
+        text = strip_comments((WORKFLOWS / "mutants.yml").read_text())
+        plan, jobs = text.split("  mutants-diff:", 1)
+        choices = re.findall(r"shards=\[([0-9,]+)\]", plan)
+        self.assertEqual(len(choices), 2)
+        for choice in choices:
+            indexes = [int(n) for n in choice.split(",")]
+            self.assertEqual(indexes, list(range(len(indexes))))
+        self.assertIn("shard: ${{ fromJSON(needs.plan.outputs.shards) }}", jobs)
+        self.assertIn('--shard "${{ matrix.shard }}/${{ strategy.job-total }}"', jobs)
+        self.assertIn("fail-fast: false", jobs)
+        self.assertIn("name: mutants-diff-report-${{ matrix.shard }}", jobs)
+
+    def test_gc_mutants_require_an_actual_counterexample(self):
+        script = ROOT / "formal/quint/gc/check.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp) / "quint"
+            stub.write_text("""#!/bin/sh
+case "$*" in
+  *--main=relyOnRetired*|*--main=skipFlush*|*--main=graceByCover*)
+    echo "$VERDICT"
+    exit 1 ;;
+esac
+""")
+            stub.chmod(0o755)
+            for verdict, expected in [("parse error", 1), ("[violation] Found an issue", 0)]:
+                env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], VERDICT=verdict)
+                result = subprocess.run(["bash", str(script)], env=env, capture_output=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_fuzz_targets_match_the_manifest_and_guide(self):
+        root = ROOT / "rust/fuzz"
+        names = sorted(path.stem for path in (root / "fuzz_targets").glob("*.rs"))
+        self.assertTrue(names)
+        manifest = (root / "Cargo.toml").read_text()
+        guide = (ROOT / "docs/FUZZ.md").read_text()
+        self.assertEqual(names, sorted(re.findall(r'^path = "fuzz_targets/(\w+)\.rs"$', manifest, re.M)))
+        self.assertEqual(names, sorted(re.findall(r"^\| `fuzz_targets/(\w+)\.rs`", guide, re.M)))
+
+    def test_fuzz_smoke_reports_failure_and_runs_the_remaining_targets(self):
+        script = ROOT / "scripts/run-fuzz-smoke.sh"
+        for workflow in ("gates.yml", "fuzz.yml"):
+            self.assertIn(script.name, (WORKFLOWS / workflow).read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "fuzz_targets").mkdir()
+            for name in ("first", "last"):
+                (root / "fuzz_targets" / (name + ".rs")).touch()
+                binary = root / name
+                binary.write_text('#!/bin/sh\necho "$@" >> calls\nexit ' + ("1" if name == "first" else "0") + "\n")
+                binary.chmod(0o700)
+            result = subprocess.run(["bash", script, root, "5"], cwd=root, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual((root / "calls").read_text().splitlines(), [
+                f"-artifact_prefix=artifacts/{name}/ -runs=100 -max_total_time=5 corpus/{name}"
+                for name in ("first", "last")
+            ])
+            (root / "fuzz_targets/first.rs").unlink()
+            subprocess.run(["bash", script, root, "60"], cwd=root, capture_output=True, check=True)
+
     def test_toolchain_version_is_one_value(self):
         channel = re.search(r'channel = "([^"]+)"', (ROOT / "rust/rust-toolchain.toml").read_text()).group(1)
         self.assertIn(f'msrv = "{channel}"', (ROOT / "clippy.toml").read_text())

@@ -46,7 +46,7 @@ sparse-checkout = ["kit-core/sparse-checkout"]
 [dev-dependencies]
 kit-test-util = { path = "../kit-test-util" }
 mockito = "1.7.2"
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 
 # cargo-machete matches the crate name `md-5` to the identifier `md_5`.
 # The library of that crate is named `md5`, and src/lib.rs has `use md5::...`.

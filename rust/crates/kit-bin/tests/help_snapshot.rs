@@ -68,6 +68,9 @@ const DOCUMENTED_SUBCOMMANDS: &[&str] = &[
     "reflog",
     "blame",
     "prove",
+    "trust",
+    "attest",
+    "verify-attest",
     "verify",
     "verify-proof",
     "closure",
@@ -110,6 +113,19 @@ const DOCUMENTED_SUBCOMMANDS: &[&str] = &[
     "self",
     "version",
     "worktree",
+    "rev-list",
+    "merge-base",
+    "switch",
+    "rerere",
+    "grep",
+    "shortlog",
+    "range-diff",
+    "archive",
+    "describe",
+    "apply",
+    "am",
+    "git",
+    "help",
 ];
 
 #[test]
@@ -158,9 +174,28 @@ fn completions_cover_every_subcommand() {
         ("completions/kit.fish", "fish"),
     ] {
         let text = read_repo_file(file);
+        // A flag or a description can mention an absent command.
+        let list = match name {
+            "bash" => text
+                .split("local subcommands=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next()),
+            "fish" => text
+                .split("set -l __kit_subcommands")
+                .nth(1)
+                .and_then(|s| s.split("\n\n").next()),
+            _ => None,
+        };
         for cmd in DOCUMENTED_SUBCOMMANDS {
             assert!(
-                contains_word(&text, cmd),
+                match list {
+                    Some(words) => words.split_whitespace().any(|word| word == *cmd),
+                    None =>
+                        name == "zsh"
+                            && text
+                                .lines()
+                                .any(|line| line.trim_start().starts_with(&format!("'{cmd}:"))),
+                },
                 "{name} completion ({file}) is missing documented subcommand '{cmd}'"
             );
         }

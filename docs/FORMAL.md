@@ -82,7 +82,17 @@ ones a spec reader is most likely to look for.
 | SPEC-CONCURRENCY §2, §3.1 (`serve.lock`, `server.lock`, startup sweep) | `SweepAlone`, `NoLiveUploadSwept`, `OneKitServer`, `UpServersHoldServeShared`, `NoMissedDetection` | exhaustive (`serve2` 18,812 states, `serve3` 152,012) | `serve2_sweepUnlocked`, `serve2_sweepUnderShared`, `serve2_serverSkipsServe`, `serve2_serverLockShared` |
 | SPEC-REFS v3 §2, §3 (served names, 512-byte bound) | `RefuseBeforeStorage`, `ExplicitRefusal`, `RefusedWritesNothing`, `ListingServedOnly` | exhaustive (`served`, 66,064 states) | `served_checkAfterRead`, `served_headCheckedLate`, `served_listNoSkip` |
 | SPEC-CONCURRENCY §3.1 (documented cross-domain gap) | `WitnessCrossDomainGap`, `WitnessUndetectedLateServer` | reached, as documented | - |
-| SPEC-REFS §5 (implementation conformance, ref conformance model) | 5 `refs_mbt.qnt` traces (300 steps, 41 commits) agree with the code after every step | tested | 5 injected adapter faults and 2 tampered traces are each caught; an independent adapter mutant was caught in review |
+| SPEC-REFS §5 (implementation conformance, ref conformance model) | 5 `refs_mbt.qnt` traces (300 steps, 43 commits including successful conditional and unconditional amendments and unconditional memory writes) agree with the code after every step | tested | 5 injected adapter faults and 2 tampered traces are each caught; an independent adapter mutant was caught in review |
+
+### Garbage collection
+
+[The maintenance checks](../formal/quint/gc/check.sh) replay a root
+change during retirement. Skipping the root check loses a live object.
+The maintenance simulation samples 2,000 traces of up to 12 steps.
+The copy and retirement checks sample 5,000 traces of up to eight
+steps per invariant. They check live object retention and grace for
+a young copy. Each faulty variant must produce a counterexample.
+A failed run alone gives no evidence of a violation.
 
 ### History publication and scrub ([`formal/quint/history`](../formal/quint/history/README.md))
 
@@ -155,12 +165,12 @@ not 64, and that bound needs the scrub write to land (SPEC-HISTORY-PROOF
 
 ### Open findings
 
-These findings and exclusions remain open within the stated model bounds.
-
-| Finding name or model | Severity | Finding | Evidence |
-|---|---|---|---|
-| GC grace and clock assumptions | hypothesis | Refresh and final unlink exclude each other, but a newly reachable object still needs `T - mtime < grace` until root publication. Expired or zero grace and clock skew can violate that condition. | SPEC-GC "Concurrent writers and the grace window" |
-| ref conformance model | coverage | The conformance fixtures reach no successful `amend` commit and no memory-transport `Any` write | fixture tally |
+A writer outside the locks held by garbage collection must publish before
+each newly reachable object expires. The [sweep tests](../rust/crates/kit-core/src/ops/gc.rs)
+check expiry at equality and a refresh before unlink. They cannot establish
+a bound on writer delay or clock skew. If either can break the
+[strict grace bound](specs/SPEC-GC.md#concurrent-writers-and-the-grace-window),
+exclude concurrent collection.
 
 ## Limitations
 

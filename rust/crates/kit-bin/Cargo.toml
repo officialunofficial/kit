@@ -141,8 +141,8 @@ thiserror = "2.0.21"
 # JSON-RPC parse/emit for the `kit mcp` stdio server. Zero new supply
 # chain: serde_json is already in this binary's normal dependency graph
 # via kit-attest (JCS tests) and the http/s3 transports (reqwest).
-serde_json = "1.0.154"
-serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+serde = { version = "1.0.230", features = ["derive"] }
 # `kit self update` (commands/self_update.rs): release download over
 # rustls, sha256 sidecar check, and single-member tar.gz
 # extraction of the new binary. Cert verification is via

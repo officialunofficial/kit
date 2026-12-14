@@ -56,21 +56,8 @@ cargo build                  # debug build, faster compile, slower runtime
 cargo test --workspace       # all crates, all tests
 ```
 
-**Workspace layout.** The Rust tree is one Cargo workspace under
-[`rust/`](../rust/). The publishable surface is in `rust/crates/`:
-
-| Crate                                | Role                                                       |
-|--------------------------------------|------------------------------------------------------------|
-| `libkit`                            | facade crate that re-exports the library crates            |
-| `kit-core`                          | object model, store, chunker, packs, refs, transports, ops |
-| `kit-attest`                        | DSSE plus in-toto v1, multi-algo signers                      |
-| `kit-keystore`                      | key vault interface plus backends                             |
-| `kit-git-bridge`                    | git import/export bridge                                   |
-| `kit-sync`                          | native clone/fetch/pull as a library                       |
-| `kit-rpc`                           | shared stdio framing for subprocess protocols              |
-| `kit-serve`                         | self-host server: the ssh frame session over a repository  |
-| `kit-bin`                           | the `kit` binary                                          |
-| `kit-transport-{memory,file,connect,s3,ssh}` | one crate per transport scheme                    |
+See the [workspace map](ARCHITECTURE.md#1-workspace-layout) for the
+library, CLI, server and transport crates.
 
 ## From GitHub Releases
 
@@ -208,6 +195,37 @@ Run `kit --help` to enumerate subcommands, then jump into the
 [attestation spec](specs/SPEC-ATTESTATIONS.md).
 
 ## Updating
+
+**Before writing to a kit 0.8 or 0.9 repository**, stop all old sessions
+and upgrade every client that shares its common directory. Include
+clients in linked worktrees and automated jobs. Keep a copy of the whole
+repository before the first write if you might need to go back.
+
+Kit 0.10 and later can permanently enable local packs on the first
+object write, even if the object already exists. A fetch can
+also enable packs without downloading objects. Opening the store and
+reading objects leave the marker alone. Once the marker ends in `P`,
+kit 0.9 and earlier refuse the store, even if it contains no packs.
+Use kit 0.10 or later for that store. To run the old client, use the
+copy you saved. Never edit the marker to downgrade. The old client
+could miss packed objects. See [Upgrading from 0.9](../CHANGELOG.md#upgrading-from-09)
+for the old client's error message and config limits.
+
+Check the store and any closure exports separately. A compatible store
+marker alone does not guarantee that an older client understands the
+current config, index or unfinished operations.
+
+| Reader | Store it can open | Closure manifests it can verify |
+| --- | --- | --- |
+| 0.8.0, 0.8.1, 0.9.0 | Loose `bmt-v2\n` | Version 1 |
+| 0.10.0, 0.11.0, 0.11.1 | Loose or packed, including interrupted activation | Version 1 |
+| 0.12.0 | Loose or packed, including interrupted activation | Versions 1 and 2 |
+
+For an older verifier, export again without `--branch` or `--since`.
+This writes a version 1 closure without a branch name. Keep `--history`
+if the verifier needs the ancestors. Omitting `--since` includes the
+history beyond the previous cutoff. Check what you will disclose before
+sharing it. See [closure export](CLI.md#remote-transfers) for details.
 
 If you installed via the install script (`curl kit.storage | sh`), the
 binary can update itself:

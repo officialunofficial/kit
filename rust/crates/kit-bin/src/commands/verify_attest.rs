@@ -74,7 +74,7 @@ enum VerifyAttestFormat {
 #[derive(Debug, Parser)]
 #[command(
     name = "kit verify-attest",
-    about = "Verify every attestation attached to a commit."
+    about = "Report all attestations. Require one matching envelope with a trusted signature."
 )]
 struct Args {
     /// Commit hash to verify attestations for. Defaults to HEAD.
@@ -83,7 +83,7 @@ struct Args {
     /// Path to a trust-roots TOML file.
     #[arg(long, value_name = "PATH")]
     trust_roots: Option<String>,
-    /// Filter signatures by algorithm.
+    /// Filter the signature report on stderr by algorithm.
     #[arg(long, value_name = "ALG")]
     algorithm: Option<String>,
     /// Require this exact in-toto predicate type.

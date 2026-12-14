@@ -9,8 +9,7 @@ This document is the index. Normative shape lives in `SPEC-*.md`.
 
 ## 1. Workspace layout
 
-The Rust workspace lives under `rust/`. Crate boundaries match
-responsibility boundaries &mdash; there is no "common" or "utils" crate.
+The Rust workspace lives under `rust/`. Start with the caller and follow its dependencies down to the code that owns each guarantee.
 
 | Crate                          | Path                                  | Purpose                                                                |
 |--------------------------------|---------------------------------------|------------------------------------------------------------------------|
@@ -32,6 +31,10 @@ responsibility boundaries &mdash; there is no "common" or "utils" crate.
 | `kit-wasm`                    | `rust/crates/kit-wasm/`              | WebAssembly bindings for the byte-format and crypto paths; published to npm as `@officialunofficial/kit-wasm`, not to crates.io |
 | `kit-fuzz`                    | `rust/fuzz/`                          | cargo-fuzz harnesses (`docs/FUZZ.md`)                                  |
 | `kit-sign-file`               | `rust/crates/kit-sign-file/`         | Reference external signer; protocol conformance baseline               |
+| `kit-formal-conformance` | `rust/crates/kit-formal-conformance/` | Replays ref operations against the local, memory and file implementations |
+| `kit-test-util` | `rust/crates/kit-test-util/` | Shared test fixtures and process helpers |
+| `kit-benches` | `rust/benches/` | Benchmarks and concurrent writer workloads |
+| `kit-rpc-codegen` | `rust/crates/kit-rpc-codegen/` | Regenerates the protocol bindings outside the normal build |
 
 The `libkit` crate does not re-export `kit-bin`, `kit-serve` or `kit-rpc`.
 [`LIBKIT.md`](LIBKIT.md) is the usage guide.
@@ -45,17 +48,12 @@ communicates with `kit` over the protocol defined in
 
 ### 1.1 Optional kit-core features
 
-`kit-core` has two optional features. Both are off by default. Other
-crates enable them through their own features. Kept code depends on both,
-so the modules stay.
-
-| Feature | Module | Lines | Kept code that needs it |
-|---|---|---|---|
-| `history-mmr` | `history.rs`, `history/ancestry.rs` | 2,641 | `refs.rs` and `refs/ancestry_state.rs` (ref-write journal), `kit-sync` `worktree.rs`, and in `kit-bin` the `branch`, `commit`, `reflog`, `reset` and `update-ref` commands. The `kit-formal-conformance` ref test and `docs/specs/SPEC-HISTORY-PROOF.md` also cite it. |
-| `sparse-checkout` | `sparse.rs` | 536 | In `kit-bin`: `sparse_cache.rs`, the `--sparse` option of `clone` and `checkout`, and the `sparse_checkout_local` test. Also the `sparse-checkout` feature of `kit-transport-s3`, the `sparse_verify` fuzz target and the `layout.rs` witness cache directory. `docs/specs/SPEC-SPARSE-CHECKOUT.md` specifies the wire format. |
-
-Removing one of these modules means removing every item in its row.
-The spec text goes in the same change as the code.
+| Feature | Default | Why it exists |
+|---|---|---|
+| `pack-zstd` | On | Native readers can open compressed pack entries. `kit-wasm` disables the default to avoid a native compression dependency. A reader built without compression refuses compressed entries. |
+| `history-mmr` | Off | A first-parent snapshot supports ancestry proofs. Ref publication must coordinate the snapshot and recovery journal. See [History proofs](specs/SPEC-HISTORY-PROOF.md). |
+| `sparse-checkout` | Off | A witness lets a reader verify selected paths without materializing every file. See [Sparse checkout](specs/SPEC-SPARSE-CHECKOUT.md). |
+| `fault-injection`, `fuzzing` | Off | Exercise failure paths and expose internals to test harnesses. |
 
 ### 1.2 Owner signature schemes
 
@@ -74,55 +72,29 @@ A removal has to take out all of these in one change, with the
 `0x` namespace rule in `repo_identity`. No code is dead today, so the
 spec text stays.
 
-### 1.3 Size
+### 1.3 Build boundaries
 
-Counts are lines of Rust (`wc -l`) in files that git tracks, per crate, as of
-this writing. The Source column counts `src/`, including unit tests
-that sit in the same file. The Tests column counts every other `.rs` file
-in the crate, such as `tests/`. The Generated column counts the
-checked-in generated code. The `kit-fuzz` row counts `rust/fuzz/`. The
-`kit-benches` row counts `rust/benches/`. Rows sort by Total, largest first.
-Each Total is Source plus Tests plus Generated.
-
-| Crate | Source | Tests | Generated | Total |
-|---|---:|---:|---:|---:|
-| `kit-core` | 76,177 | 11,576 | 0 | 87,753 |
-| `kit-bin` | 32,401 | 43,436 | 0 | 75,837 |
-| `kit-rpc` | 985 | 175 | 50,438 | 51,598 |
-| `libkit` | 25,660 | 7,226 | 0 | 32,886 |
-| `kit-attest` | 12,899 | 6,409 | 0 | 19,308 |
-| `kit-sync` | 12,871 | 4,579 | 0 | 17,450 |
-| `kit-transport-connect` | 5,357 | 6,840 | 0 | 12,197 |
-| `kit-client` | 6,582 | 3,105 | 0 | 9,687 |
-| `kit-git-bridge` | 4,944 | 2,873 | 0 | 7,817 |
-| `kit-keystore` | 6,210 | 219 | 0 | 6,429 |
-| `kit-fuzz` | 4,003 | 1,225 | 0 | 5,228 |
-| `kit-wasm` | 3,171 | 1,279 | 0 | 4,450 |
-| `kit-serve` | 2,077 | 1,692 | 0 | 3,769 |
-| `kit-transport-s3` | 2,153 | 1,513 | 0 | 3,666 |
-| `kit-transport-file` | 3,527 | 0 | 0 | 3,527 |
-| `kit-benches` | 1,347 | 1,725 | 0 | 3,072 |
-| `kit-transport-ssh` | 2,207 | 0 | 0 | 2,207 |
-| `kit-sign-file` | 445 | 421 | 0 | 866 |
-| `kit-formal-conformance` | 10 | 722 | 0 | 732 |
-| `kit-transport-memory` | 499 | 0 | 0 | 499 |
-| `kit-test-util` | 156 | 0 | 0 | 156 |
-| **All crates** | **203,681** | **95,015** | **50,438** | **349,134** |
+For the dependency graph of a specific build, run `cargo tree --locked
+-p kit-bin -e normal,features` from `rust/`. Use `-p libkit` for the
+embedding API. The default `sync` feature supplies shared worktree
+and index operations. Disabling it also removes local commands such as
+`status`, `add` and `commit`. Transport adapters have separate features
+so that using the file transport need not pull in an HTTP client.
+See the [library feature map](LIBKIT.md).
 
 Generated code is a documented exception to the rule against checked-in
 generated output. The code generator needs `protoc`, and many hosts ship a `protoc` too old
 for protobuf edition 2023. A normal build needs neither, because
 `rust/crates/kit-rpc/generated/` stays in the tree and compiles as ordinary
 source. The generators live in the `kit-rpc-codegen` tool crate. The
-README in that directory gives the reason.
+README in the generated directory gives the reason.
 `scripts/check-generated-fresh.sh` regenerates the code and fails when the
 checked-in copy differs. Only `kit-rpc` holds generated code.
 
 ### 1.4 What stays in the CLI
 
-Four items stay in `kit-bin`. They are the `kit mcp`, `kit serve` and
-`kit self` commands, and the `progress` module. `libkit` does not
-re-export them.
+The CLI owns the terminal, the running process and its exit codes.
+These examples show where that boundary matters.
 
 | Item | Why it stays |
 |---|---|
@@ -131,17 +103,19 @@ re-export them.
 | `kit self` | It replaces the running executable. It reads the installer receipt and calls `cosign`. A library has no executable to replace. |
 | `progress` | It prints to the terminal. It is the CLI implementation of `Observer`. `libkit` exposes the `Observer` trait. The embedder supplies its own observer. |
 
-Every other command is a thin layer over library code. Its logic moves
-into `libkit` over time. The CLI keeps argument parsing, printing and
-exit codes. The logic of `kit log`, `kit show`, `kit diff`, `kit blame`,
-`kit branch`, `kit remote`, `kit worktree`, `kit mv`, `kit status`, `kit add`,
-`kit commit`, `kit merge`, `kit rebase`, `kit key`, `kit attest`,
-`kit verify-attest` and `kit git` is in `libkit::log`,
-`libkit::diff`, `libkit::blame`, `libkit::branch`, `libkit::remote`, `libkit::linked`,
-`libkit::mv`, `libkit::status`, `libkit::add`, `libkit::commit`,
-`libkit::merge`, `libkit::rebase`, `libkit::keys`, `libkit::attest_signer`,
-`libkit::attestation` and `libkit::git` already. The conflict
-workflow of a paused operation is in `libkit::conflict`. The key code of
+For a history query, `kit-bin` parses the arguments and builds a
+`libkit::log::Query`. The library walks history and returns entries.
+The command formats the entries. Keeping the walk in one place lets
+embedders use the same ordering without parsing terminal output.
+
+For a clone, `kit-bin` selects the destination, reads configuration and
+calls `kit_sync::init_clone_dir`. It opens the source through
+`remote_dispatch` and passes the requested branch, depth, verification
+policy and checkout choice to the pull operation. An embedder supplies
+those choices directly. Moving process configuration into the shared
+walk would make the same library call depend on the host environment.
+
+The conflict workflow of a paused operation is in `libkit::conflict`. The key code of
 `kit commit`, `kit tag` and the other signing commands is in
 `libkit::signer`. `libkit::merge` and `libkit::rebase` never load a key. The
 command gives them a `libkit::signing::Signing`, and the library asks that
@@ -154,8 +128,7 @@ credential-trust gate. The header checks, the field spellings, the grant store
 and the grant choice of a Connect client are in `libkit::grants`. The owner
 signing of `kit grant`, `kit epoch` and `kit visibility` stays in `kit-bin`.
 
-Three parts of the transfer stay in `kit-bin`, in the `remote_dispatch`
-module.
+`kit-bin` also owns these transfer decisions in `remote_dispatch`.
 
 | Item | Why it stays |
 |---|---|
@@ -163,13 +136,10 @@ module.
 | The cache of upload receipts | It writes its cleanup problems to stderr while an upload runs, and it has no caller to return them to. The path under the repository is a choice of the CLI. An embedder passes any `PartReceiptStore` to the transport. |
 | The reading of `KIT_PACK_REBASELINE_DEPTH` | The library never reads the environment. The CLI reads the variable and passes the depth in `PushSettings`. |
 
-Two decisions are proposals. They are not part of this release.
-
-- **FFI and bindings.** This release ships none. The Rust API is not
-  stable yet. A binding would freeze it too early.
-- **Server through `libkit`.** `libkit` does not expose the server.
-  The server holds write policy and a network surface. A library user
-  can still depend on `kit-serve` by choice.
+`kit-wasm` exposes a separate set of byte and signature operations.
+It does not bind the entire `libkit` API. A change to CLI presentation
+therefore need not change browser bindings. A change to canonical bytes
+must preserve identity across both readers.
 
 ---
 
@@ -195,12 +165,22 @@ pack writer                               worktree materialize
   │   SPEC-PACKFILE                          │   symlink containment
   ▼                                         ▼
 transport                                 user
-  └─── SPEC-TRANSPORT 7-verb wire ──────────┘
+  └─── SPEC-TRANSPORT protocol   ──────────┘
 ```
 
-Every stage validates the previous stage's output. Decoders refuse
-oversized allocations; the FastCDC chunker is fully deterministic
-(frozen seed, SPEC-FASTCDC §3.1); object readers re-hash bytes before returning.
+A local commit does not require a transport. The index records the
+user's staged choices. The writer builds the tree from those entries,
+signs the commit, stores it and updates the branch under its ref lock.
+A failed ref update can leave an unreachable object. Publishing first
+could leave a visible ref whose object is missing. Recovery therefore
+protects the ref and its roots, while [collection](specs/SPEC-GC.md)
+can reclaim unreferenced bytes after the grace window.
+
+A push transfers objects and requests a ref change. The receiver
+applies its write policy and checks the ref condition. A valid commit
+signature alone cannot authorize moving a branch. A ref condition
+prevents overwriting a concurrent update when the writer requires
+the advertised tip to match. See [verification and trust](VERIFY.md#2-trust-model).
 
 The local store resolves ids from raw indexed packs and loose files. The
 common directory's `format` inode declares packed-read capability `P`.
@@ -220,44 +200,42 @@ metadata leaf plus one leaf per chunk for a `ChunkedBlob`. The
 construction is normative in `docs/specs/SPEC-MERKLE-OBJECTS.md`; the
 BMT code lives in `rust/crates/kit-core/src/merkle.rs`.
 
-A flat digest names exact bytes and nothing more. Deriving the ID
-from a Merkle root over the object's parts adds two properties.
-Inclusion is provable: a caller holding one chunk of a `ChunkedBlob`,
-or one entry of a `Tree`, can prove it belongs to the object without
-fetching the rest. Completeness is structural: the store verifies
-these two types on read by decoding, recomputing the root, and
-comparing it to the ID, so "every child is present, unmodified, and
-in order" falls out of the check that already runs on each read
-&mdash; no trusted manifest involved. The root is also wrapped in a
-per-type domain, so identical leaf streams &mdash; an empty `Tree`
-and an empty `ChunkedBlob`, for example &mdash; never share an ID.
+Why use two addressing rules? A flat digest requires the whole object
+to verify its bytes. A Merkle root lets a reader verify a single entry
+or chunk using a short inclusion proof. A tag or commit is small enough
+to verify as a whole. Type-specific domains distinguish tree roots from
+chunked file roots.
 
-The guarantee composes up the object graph. A `Tree`'s entry leaves
-bind the IDs of its children, a `Commit` binds its root tree, and
-every ref resolves to a commit. Verifying a commit against its ID
-therefore verifies every tree, entry, and chunk reachable from it.
+A commit binds a tree ID. Each tree binds the ordered names, modes and
+child IDs. The tree can verify even when a child is absent. To establish
+that a snapshot is complete, walk the reachable objects and check each
+one against its expected ID. A partial proof establishes only the
+disclosed path or range. Neither check tells you whether a remote
+supplied the latest tip.
 
-`ObjectStore::open` enforces addressing consistency through the
-`.kit/format` repository marker. `ObjectStore::init` writes the
-marker with the value `bmt-v2`; `open` accepts exactly the three
-marker byte strings of SPEC-OBJECTS §10 (`bmt-v2\n`, `bmt-v2\n\0` and
-`bmt-v2\nP`) and rejects the repository with `IncompatibleRepoFormat`
-when the marker is missing or holds any other bytes, rather than
-misreading objects under the wrong addressing rule. The marker governs object identity. A change
-to the identity of an object type moves the marker and that type's
-`schema_version` together: the span-committed chunked blob is `bmt-v2`
-and `schema_version` `0x02`.
+`ObjectStore::init` writes `bmt-v2\nP` to `format` in the common
+directory. The prefix selects the object addressing rule. A change to
+an object type's identity changes both the prefix and its `schema_version`.
+For example, a span-committed chunked blob uses `bmt-v2` and version `0x02`.
+The `P` suffix requires local pack support and leaves object IDs unchanged.
+`ObjectStore::open` also accepts `bmt-v2\n` (a loose store) and
+`bmt-v2\n\0` (an interrupted activation, also loose). It returns
+`IncompatibleRepoFormat` for a missing marker or any other bytes.
 
-**Verification.** The BMT inclusion proofs this section's identity
-scheme makes possible are exposed as a first-class capability, not just
-an internal read-time check: `kit_core::merkle`'s id-based proof
-verifiers plus `kit_core::verify`/`verify::closure` (partial and full
-disclosure against a commit id, for an external party with no repository
-access &mdash; a DA provider, a light client, a browser) round out the
-picture the diagram above starts. See `docs/VERIFY.md` for the
-user-facing guide and `docs/specs/SPEC-MERKLE-OBJECTS.md` /
-`docs/specs/SPEC-DISCLOSURE.md` for the normative wire formats and
-verification algorithms.
+Each loose store handle tries to set `P` before its first object write,
+even for a duplicate. A busy lock, denied permission or read-only
+filesystem leaves that handle writing loose objects. A new handle can
+try again. Readers and ref writes leave the marker alone. Activating
+before the write lets the writer choose loose or packed storage before
+it takes the shared lock that would block activation. A publisher
+must sync the packed marker before publishing a pack so older clients
+cannot open a store whose objects they might miss. Activation is permanent,
+even if the store holds no packs. See [the marker rules](specs/SPEC-OBJECTS.md#repository-marker)
+and [upgrade precautions](INSTALL.md#updating).
+
+See [verification](VERIFY.md) for worked examples and the
+[Merkle object](specs/SPEC-MERKLE-OBJECTS.md) and
+[disclosure](specs/SPEC-DISCLOSURE.md) specifications for the formats.
 
 ---
 
@@ -280,13 +258,8 @@ JCS canonical bytes    (RFC 8785; kit-attest hand-rolled writer)
 PAE("application/vnd.in-toto+json", payload)
        │   SPEC-ATTESTATIONS §2.1
        ▼
-Signer ────► sig bytes        Signer is one of the two implemented paths:
-       │                        - repo-key  (Ed25519, .kit/keys/default.key)
-       │                        - external  (subprocess; SPEC-EXTERNAL-SIGNER)
+Signer ────► signature (repo-key, keystore or external)
        │
-       │                      Roadmap, not implemented (`SigstoreSigner`
-       │                      returns `Error::SigstoreNotImplemented`):
-       │                        - sigstore-keyless (Fulcio/Rekor)
        ▼
 DSSE envelope ─► JCS ─► BLAKE3 → attestation id
        │
@@ -306,15 +279,22 @@ to a verifier keyed on `keyid`, and consults trust roots from
 
 ## 5. External signer protocol
 
-The contract is `docs/specs/SPEC-EXTERNAL-SIGNER.md` (Protocol v1, v1.1
-adds optional WebAuthn wrapping). Shape:
+The [signer protocol](specs/SPEC-EXTERNAL-SIGNER.md) uses protobuf
+`SignerFrame` messages over stdin and stdout. Each frame starts with
+a four-byte little-endian length. The receiver checks the 1 MiB limit
+before reading the body. See [framing](specs/SPEC-RPC.md#1-wire-framing).
 
+```text
+kit     → signer   Hello requesting capabilities
+signer  → kit      HelloResponse selecting the protocol and capabilities
+kit     → signer   SignRequest
+signer  → kit      SignResponse or Error
 ```
-kit attest ──► spawn binary at attest.external_signer_path
-            ──► stdin:  one-line JSON {"pae_base64": …, "algorithm": …}
-            ──► stdout: one-line JSON {"keyid": …, "sig_base64": …}
-            ──► exit 0 on success
-```
+
+The host checks the version, algorithm, key form and payload limit
+before sending the request. A signer can request a PIN during signing.
+The exchange shares one deadline. See the
+[capability invariant](INVARIANTS.md#external-signer-capabilities-precede-signing-material).
 
 Argv comes from `attest.external_signer_args` (user-scoped config &mdash;
 see `THREAT-MODEL.md` §4) or per-invocation flags. The `kit-sign-file` signer is the conformance baseline for this
@@ -328,8 +308,8 @@ Pick the closest match.
 
 ### "I'm modifying the parser for an on-disk object."
 Start at `rust/crates/kit-core/src/serialize.rs`, then read
-`docs/specs/SPEC-OBJECTS.md`. Update the matching golden vector under
-`rust/tests/golden/`. If you change the wire shape, version it.
+`docs/specs/SPEC-OBJECTS.md`. Run the existing vectors under
+`rust/tests/golden/`. Give any new encoding a new version and its own vectors.
 
 ### "I'm adding a new transport."
 Start at `rust/crates/kit-core/src/protocol.rs` for the `Transport`
@@ -345,12 +325,12 @@ see `rust/crates/kit-sign-file/` for a minimal example.
 ### "I'm changing the wire format."
 Bump the spec version in the relevant `docs/specs/SPEC-*.md`, write a
 new golden vector alongside the old one, and gate the new shape
-behind a version field. Do not delete the old vector until a major
-release window.
+behind a version field. Keep every released reader and its vectors.
+See [Formats stay readable](../CONTRIBUTING.md#formats-stay-readable).
 
 ### "I'm changing key handling, signing, or trust roots."
 Read `docs/THREAT-MODEL.md` first. Crypto and key-handling changes
-require a second reviewer per `CONTRIBUTING.md`, plus a CHANGELOG
+require a second reviewer, a CHANGELOG
 entry under `### Security` and a note on which threat-model section
 the change affects.
 

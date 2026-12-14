@@ -15,10 +15,15 @@ for inv in noLiveObjectLost graceKept; do
 done
 # Each mutant must violate the invariant it targets.
 expect_violation() {
-  local main=$1 inv=$2
-  if quint run copy_retire.qnt --main="$main" --invariant="$inv" \
-    --max-steps=8 --max-samples=5000 --seed=0x1 --backend=typescript --verbosity=1 >/dev/null; then
+  local main=$1 inv=$2 output
+  if output=$(quint run copy_retire.qnt --main="$main" --invariant="$inv" \
+    --max-steps=8 --max-samples=5000 --seed=0x1 --backend=typescript --verbosity=1 2>&1); then
     echo "mutant $main did not violate $inv" >&2
+    exit 1
+  fi
+  if ! grep -q '^\[violation\]' <<<"$output"; then
+    printf '%s\n' "$output" >&2
+    echo "no counterexample for $main" >&2
     exit 1
   fi
 }

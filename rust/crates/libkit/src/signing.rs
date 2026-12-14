@@ -7,11 +7,15 @@
 //! signer. A failure to load a key therefore comes at the same point of the
 //! operation as the failure of any other step.
 
-use kit_core::hash::Hash;
 use kit_core::layout::RepoLayout;
-use kit_core::object::{Commit, Identity, KitError, Object};
-use kit_core::serialize;
-use kit_core::store::{ObjectStore, StoreError};
+use kit_core::object::{Commit, Identity};
+#[cfg(feature = "sync")]
+use kit_core::{
+    hash::Hash,
+    object::{KitError, Object},
+    serialize,
+    store::{ObjectStore, StoreError},
+};
 
 /// What went wrong with a key. The kind decides the exit code of a program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +93,7 @@ pub trait Signer {
 }
 
 /// Who a new commit names as its author.
+#[cfg(feature = "sync")]
 pub(crate) enum Author {
     /// The identity of the signer.
     Signer,
@@ -98,6 +103,7 @@ pub(crate) enum Author {
 }
 
 /// Why a commit could not be written.
+#[cfg(feature = "sync")]
 pub(crate) enum WriteError {
     Signing(Error),
     Serialize(KitError),
@@ -105,6 +111,7 @@ pub(crate) enum WriteError {
 }
 
 /// Build a commit, sign it and write it to the store.
+#[cfg(feature = "sync")]
 pub(crate) fn write_signed(
     store: &ObjectStore,
     signer: &mut dyn Signer,

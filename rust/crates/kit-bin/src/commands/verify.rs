@@ -48,8 +48,9 @@ struct VerifyOpts {
     /// tag name, or `HEAD`. A tag name resolves to its annotated-tag
     /// object when one exists.
     revision: String,
-    /// Also cross-check the signer against the trust-roots registry
-    /// (default path), failing closed on an unlisted signer.
+    /// Require the named object's signer in the trust-roots registry.
+    /// Even with `--full`, ancestors need valid signatures but need not
+    /// have listed signers.
     #[arg(long)]
     trusted: bool,
     /// Path to a trust-roots TOML file. Implies `--trusted`.

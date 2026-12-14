@@ -10,6 +10,7 @@ list of properties, mutants, bounds and recorded results.
 | Directory | Tool | Covers | Model |
 |---|---|---|---|
 | [`quint/refs/`](quint/refs/README.md) | Quint, TLC, Apalache | Ref CAS per lock domain, lock order, recovery log, `serve.lock` and `server.lock`, served names; `refs_mbt.qnt` feeds the conformance test | ref concurrency model, ref conformance model |
+| [`quint/gc/`](quint/gc/) | [Checks](quint/gc/check.sh) | Root changes, copy durability and grace during retirement | [Collection](../docs/specs/SPEC-GC.md) |
 | [`quint/history/`](quint/history/README.md) | Quint, TLC, Apalache | History publication, crash recovery, the scrub schedule | history publication model |
 | [`kani/`](kani/README.md) | Kani | Bounded checks of the untrusted-input decoders (harnesses live next to the Rust code) | decoder harnesses |
 | [`scripts/`](scripts/) | quint, jq | `gen-refs-traces.sh`: regenerates the ITF fixtures for `rust/crates/kit-formal-conformance` | ref conformance model |

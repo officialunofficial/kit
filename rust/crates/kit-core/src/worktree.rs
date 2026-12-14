@@ -225,7 +225,7 @@ pub(crate) fn build_tree_snapshot<S: ObjectSink + Sync + ?Sized>(
     dir: &Path,
     index: Option<&Index>,
     observations: &mut Vec<StatObservation>,
-    skip_restore_temps: bool,
+    for_status: bool,
     listings: Option<&mut DirListings>,
 ) -> WorktreeResult<Hash> {
     let ignores = load_ignores(dir)?;
@@ -235,7 +235,7 @@ pub(crate) fn build_tree_snapshot<S: ObjectSink + Sync + ?Sized>(
         dir,
         index,
         observations,
-        skip_restore_temps,
+        for_status,
         listings,
         &ignores,
     )
@@ -284,7 +284,7 @@ fn snapshot_with_ignores<S: ObjectSink + Sync + ?Sized>(
     dir: &Path,
     index: Option<&Index>,
     observations: &mut Vec<StatObservation>,
-    skip_restore_temps: bool,
+    for_status: bool,
     listings: Option<&mut DirListings>,
     ignores: &IgnoreList,
 ) -> WorktreeResult<Hash> {
@@ -317,7 +317,7 @@ fn snapshot_with_ignores<S: ObjectSink + Sync + ?Sized>(
         &by_path,
         &stats,
         false,
-        skip_restore_temps,
+        for_status,
         &mut misses,
         listings,
     )?;
@@ -336,6 +336,7 @@ fn snapshot_with_ignores<S: ObjectSink + Sync + ?Sized>(
         &mut hashed,
         observations,
         available_threads(),
+        for_status,
     )?;
     pending.write(sink, &hashed)
 }
@@ -445,7 +446,7 @@ fn build_tree_inner<'e, S: ObjectSink + Sync + ?Sized>(
     by_path: &std::collections::HashMap<&str, &'e crate::index::IndexEntry>,
     stats: &TrackedStats,
     parent_ignored: bool,
-    skip_restore_temps: bool,
+    for_status: bool,
     misses: &mut Vec<PendingFileHash<'e>>,
     mut listings: Option<&mut DirListings>,
 ) -> WorktreeResult<PendingTree> {
@@ -476,7 +477,7 @@ fn build_tree_inner<'e, S: ObjectSink + Sync + ?Sized>(
         }
         // A historical entry, including a staged deletion, still has a path
         // of its own. A scratch file cannot take the place of a tracked directory.
-        if skip_restore_temps
+        if for_status
             && !is_dir
             && crate::ops::restore::is_restore_temp_name(&name_str)
             && !by_path.contains_key(rel_path.as_str())
@@ -529,7 +530,7 @@ fn build_tree_inner<'e, S: ObjectSink + Sync + ?Sized>(
                 by_path,
                 stats,
                 entry_ignored,
-                skip_restore_temps,
+                for_status,
                 misses,
                 listings.as_deref_mut(),
             )?;
@@ -716,6 +717,8 @@ struct PendingFileHash<'e> {
 #[cfg(not(target_arch = "wasm32"))]
 const FILE_HASH_MISSES_PER_THREAD: usize = 8;
 
+type HashedFile = (Hash, EntryMode, Option<StatObservation>);
+
 /// Hash every cache-miss file in `misses` (see [`PendingFileHash`]),
 /// filling in `entries[slot]` and pushing a [`StatObservation`] for each
 /// one whose fresh hash proves the stat cache healable. Sequential
@@ -735,20 +738,31 @@ fn hash_pending_files<S: ObjectSink + Sync + ?Sized>(
     entries: &mut [TreeEntry],
     observations: &mut Vec<StatObservation>,
     threads: usize,
+    for_status: bool,
 ) -> WorktreeResult<()> {
+    // Status reports an untracked file's id but never reads its contents
+    // back. Hash it with the usual limits and errors, without retaining its
+    // chunks. Tracked files can need a byte comparison across layouts.
+    let hash = |m: &PendingFileHash<'_>, parallel| {
+        if for_status && m.indexed.is_none() {
+            hash_one_pending_file(&crate::store::HashOnlySink::new(), None, m, parallel)
+        } else {
+            hash_one_pending_file(sink, source, m, parallel)
+        }
+    };
     #[cfg(target_arch = "wasm32")]
     let _ = threads;
     #[cfg(not(target_arch = "wasm32"))]
     {
         if threads > 1 && misses.len() >= FILE_HASH_MISSES_PER_THREAD.saturating_mul(threads) {
-            let results = hash_pending_files_parallel(sink, source, misses)?;
+            let results = hash_pending_files_parallel(misses, hash)?;
             apply_hash_results(misses, results, entries, observations);
             return Ok(());
         }
     }
     let results = misses
         .iter()
-        .map(|m| hash_one_pending_file(sink, source, m, false))
+        .map(|m| hash(m, false))
         .collect::<WorktreeResult<Vec<_>>>()?;
     apply_hash_results(misses, results, entries, observations);
     Ok(())
@@ -763,7 +777,7 @@ fn hash_one_pending_file<S: ObjectSink + ?Sized>(
     source: Option<&(dyn crate::store::ObjectSource + Sync)>,
     m: &PendingFileHash<'_>,
     parallel_files: bool,
-) -> WorktreeResult<(Hash, EntryMode, Option<StatObservation>)> {
+) -> WorktreeResult<HashedFile> {
     let (mut h, opened_meta) = if parallel_files {
         hash_file_with_metadata_using(sink, &m.abs_path, |sink, reader, path| {
             let chunker = ChunkReader::with_threads(sink.chunker().cdc(), reader, 1);
@@ -797,26 +811,23 @@ fn hash_one_pending_file<S: ObjectSink + ?Sized>(
 /// Parallel branch of [`hash_pending_files`]: an indexed parallel map
 /// over `misses`, hashing each one via [`hash_one_pending_file`].
 #[cfg(not(target_arch = "wasm32"))]
-fn hash_pending_files_parallel<S: ObjectSink + Sync + ?Sized>(
-    sink: &S,
-    source: Option<&(dyn crate::store::ObjectSource + Sync)>,
+fn hash_pending_files_parallel(
     misses: &[PendingFileHash<'_>],
-) -> WorktreeResult<Vec<(Hash, EntryMode, Option<StatObservation>)>> {
+    hash: impl Fn(&PendingFileHash<'_>, bool) -> WorktreeResult<HashedFile> + Sync,
+) -> WorktreeResult<Vec<HashedFile>> {
     use rayon::prelude::*;
     // Indexed collection preserves slot order, including the first error.
     // Nested BLAKE3 parallelism uses this same global pool.
     let results: Vec<_> = misses
         .par_iter()
-        .map(|m| (m.size <= CHUNK_THRESHOLD).then(|| hash_one_pending_file(sink, source, m, true)))
+        .map(|m| (m.size <= CHUNK_THRESHOLD).then(|| hash(m, true)))
         .collect();
     // Large files use their normal cutter threads after the file pool has
     // quiesced. A small file that grows still gets one cutter in its worker.
     results
         .into_iter()
         .zip(misses)
-        .map(|(result, miss)| {
-            result.unwrap_or_else(|| hash_one_pending_file(sink, source, miss, false))
-        })
+        .map(|(result, miss)| result.unwrap_or_else(|| hash(miss, false)))
         .collect()
 }
 
@@ -824,7 +835,7 @@ fn hash_pending_files_parallel<S: ObjectSink + Sync + ?Sized>(
 /// and `observations`, in `misses`' original directory-walk order.
 fn apply_hash_results(
     misses: &[PendingFileHash<'_>],
-    results: Vec<(Hash, EntryMode, Option<StatObservation>)>,
+    results: Vec<HashedFile>,
     entries: &mut [TreeEntry],
     observations: &mut Vec<StatObservation>,
 ) {
@@ -2430,6 +2441,33 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let store = ObjectStore::init(&crate::layout::RepoLayout::single(dir.path())).unwrap();
         (dir, store)
+    }
+
+    #[test]
+    fn status_keeps_untracked_ids_without_retaining_file_objects() {
+        let (_dir, store) = fresh_store();
+        let work = TempDir::new().unwrap();
+        fs::write(work.path().join("small"), b"new").unwrap();
+        fs::write(work.path().join("large"), vec![7; 2 << 20]).unwrap();
+        let overlay = crate::store::EphemeralSink::new(&store);
+        let tree = build_tree_snapshot(
+            &overlay,
+            Some(&overlay),
+            work.path(),
+            None,
+            &mut Vec::new(),
+            true,
+            None,
+        )
+        .unwrap();
+        assert!(overlay.has(&tree));
+        let full = crate::store::EphemeralSink::new(&store);
+        assert_eq!(tree, build_tree(&full, work.path()).unwrap());
+        for name in ["small", "large"] {
+            let (id, _) = hash_file_with_metadata(&full, &work.path().join(name)).unwrap();
+            assert!(full.has(&id));
+            assert!(!overlay.has(&id));
+        }
     }
 
     #[test]
@@ -4581,6 +4619,7 @@ mod tests {
                 &mut entries,
                 &mut Vec::new(),
                 threads,
+                false,
             )
             .unwrap();
             sink.assert_small(pool);

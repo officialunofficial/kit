@@ -29,6 +29,15 @@ use crate::source::RemoteSource;
 pub trait Executor {
     /// Run `future` to completion.
     fn block_on<F: Future>(&self, future: F) -> F::Output;
+
+    /// Drive a download, returning None if the executor interrupted the read.
+    fn block_on_download<F: Future>(
+        &self,
+        future: F,
+        _stop: &std::sync::atomic::AtomicBool,
+    ) -> Option<F::Output> {
+        Some(self.block_on(future))
+    }
 }
 
 /// An executor with no reactor, for transports whose futures need none (an
@@ -245,13 +254,18 @@ impl<
         sink: &mut dyn PackSink,
     ) -> Result<(), SourceError> {
         self.write_call("DownloadPack", false, None, |identity| {
-            self.executor.block_on(self.client.download_pack(
-                &key.into_hash(),
-                ref_hint,
-                max,
-                &mut *sink,
-                identity,
-            ))
+            let stop = sink.cancellation();
+            let hash = key.into_hash();
+            let download = self
+                .client
+                .download_pack(&hash, ref_hint, max, &mut *sink, identity);
+            match stop {
+                None => self.executor.block_on(download),
+                Some(stop) => self
+                    .executor
+                    .block_on_download(download, &stop)
+                    .unwrap_or_else(|| Err(ClientError::Sink("download interrupted".into()))),
+            }
         })
         .map(|_| ())
     }

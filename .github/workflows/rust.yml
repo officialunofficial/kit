@@ -77,6 +77,7 @@ jobs:
           failed=0
           cargo fetch --locked || failed=1
           cargo clippy --locked --all-targets --all-features --workspace -- -D warnings || failed=1
+          cargo clippy --locked -p libkit --lib --no-default-features -- -D warnings || failed=1
           for crate in $(cargo metadata --locked --no-deps --format-version 1 \
               | python3 -I -c 'import json, sys; print(*[p["name"] for p in json.load(sys.stdin)["packages"]])'); do
             cargo clippy --locked --all-targets -p "$crate" -- -D warnings || failed=1

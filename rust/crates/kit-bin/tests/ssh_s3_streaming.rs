@@ -9,11 +9,8 @@
 //! set its own environment, so each ssh test runs again in a child of this
 //! test binary with that environment set.
 //!
-//! The S3 tests need an S3-compatible store, such as one run locally.
-//! They run in the ignored lane when `KIT_TEST_S3_ENDPOINT`
-//! (`http://host:port`), `KIT_TEST_S3_BUCKET`, `KIT_TEST_S3_ACCESS_KEY` and
-//! `KIT_TEST_S3_SECRET_KEY` name one, and skip otherwise. Each test works
-//! under a prefix of its own.
+//! Run the S3 tests explicitly against a disposable bucket as described
+//! in docs/CI.md. Each test writes under a prefix of its own.
 #![allow(clippy::unwrap_used)] // unwrap is the assertion in test helpers
 #![allow(unsafe_code)] // the counting allocator below wraps `System`
 #![cfg(unix)]
@@ -918,19 +915,32 @@ mod s3 {
     use kit_transport_s3::S3Transport;
     use kit_transport_s3::sigv4::Credentials;
 
-    /// A transport to the test store under a prefix of its own, or `None`
-    /// when the environment names no store.
-    fn s3_remote() -> Option<S3Transport> {
+    #[test]
+    fn explicit_s3_run_requires_an_endpoint() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "s3::s3_signed_streaming_put_is_accepted",
+            ])
+            .env_remove("KIT_TEST_S3_ENDPOINT")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            [output.stdout, output.stderr]
+                .iter()
+                .any(|stream| String::from_utf8_lossy(stream).contains("set KIT_TEST_S3_ENDPOINT"))
+        );
+    }
+
+    fn s3_remote() -> S3Transport {
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-        let (Some(endpoint), Some(bucket), Some(access), Some(secret)) = (
-            var("KIT_TEST_S3_ENDPOINT"),
-            var("KIT_TEST_S3_BUCKET"),
-            var("KIT_TEST_S3_ACCESS_KEY"),
-            var("KIT_TEST_S3_SECRET_KEY"),
-        ) else {
-            eprintln!("SKIP: KIT_TEST_S3_ENDPOINT and its bucket and keys are not set");
-            return None;
-        };
+        let required = |name: &str| var(name).unwrap_or_else(|| panic!("set {name} for S3 tests"));
+        let endpoint = required("KIT_TEST_S3_ENDPOINT");
+        let bucket = required("KIT_TEST_S3_BUCKET");
+        let access = required("KIT_TEST_S3_ACCESS_KEY");
+        let secret = required("KIT_TEST_S3_SECRET_KEY");
         let prefix = format!(
             "t{}",
             hash::to_hex(&hash::hash(&rand_bytes()))[..16].to_owned()
@@ -948,13 +958,13 @@ mod s3 {
         .unwrap();
         tx.set_backoff(fast_backoff);
         tx.set_sleeper(no_sleep);
-        Some(tx)
+        tx
     }
 
     #[test]
     #[ignore = "needs an S3 store: set KIT_TEST_S3_ENDPOINT and its bucket and keys"]
     fn s3_fetch_keeps_attestations_outside_objects() {
-        let Some(tx) = s3_remote() else { return };
+        let tx = s3_remote();
         attestation_fetch::roundtrip(&tx);
     }
 
@@ -974,7 +984,7 @@ mod s3 {
     #[test]
     #[ignore = "needs an S3 store: set KIT_TEST_S3_ENDPOINT and its bucket and keys"]
     fn s3_signed_streaming_put_is_accepted() {
-        let Some(tx) = s3_remote() else { return };
+        let tx = s3_remote();
         let dir = tempfile::tempdir().unwrap();
         let spooled = spooled_pack(dir.path(), 4, 6, 600 * KIB);
         let key = PackKey::from_hash(spooled.key());
@@ -992,7 +1002,7 @@ mod s3 {
     #[test]
     #[ignore = "needs an S3 store: set KIT_TEST_S3_ENDPOINT and its bucket and keys"]
     fn s3_wrong_length_or_bytes_are_refused() {
-        let Some(tx) = s3_remote() else { return };
+        let tx = s3_remote();
         let dir = tempfile::tempdir().unwrap();
         let spooled = spooled_pack(dir.path(), 5, 4, 600 * KIB);
         let key = PackKey::from_hash(spooled.key());
@@ -1002,7 +1012,7 @@ mod s3 {
         let changed = Recorded::new(&spooled).after_first(AfterFirst::Flip(MIB as u64));
         let err = tx.upload_pack(&changed, &key, None).unwrap_err();
         assert!(
-            matches!(err, TransportError::ServerError { status: 400 }),
+            matches!(&err, TransportError::RemoteError(message) if message.starts_with("S3 HTTP 400: ")),
             "{err:?}"
         );
         assert_eq!(changed.reads(), [0, 0], "a 400 is not retried");
@@ -1033,7 +1043,7 @@ mod s3 {
     #[test]
     #[ignore = "needs an S3 store: set KIT_TEST_S3_ENDPOINT and its bucket and keys"]
     fn s3_error_body_never_reaches_the_sink() {
-        let Some(tx) = s3_remote() else { return };
+        let tx = s3_remote();
         let missing = PackKey::from_hash([9; 32]);
         let mut sink = Recording {
             limit: u64::MAX,
@@ -1053,7 +1063,7 @@ mod s3 {
     #[ignore = "needs an S3 store: set KIT_TEST_S3_ENDPOINT and its bucket and keys"]
     fn s3_push_and_fetch_of_one_1_gib_pack_hold_under_96_mib_and_the_entry_charge() {
         let _guard = serial();
-        let Some(tx) = s3_remote() else { return };
+        let tx = s3_remote();
         let remote = clone_remote("kit+s3://test/bucket", "s3");
         let len = push_and_fetch_one_pack(&tx, &remote, 17_000, "S3");
         assert!(len > 1 << 30, "{len}");

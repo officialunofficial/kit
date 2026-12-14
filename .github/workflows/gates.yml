@@ -140,7 +140,7 @@ jobs:
           cargo test --locked -p kit-fuzz --no-fail-fast || failed=1
           cargo check --locked -p kit-fuzz --features libfuzzer --bins || failed=1
           exit "$failed"
-      - name: Build every libFuzzer target and run each for 5 seconds
+      - name: Build every libFuzzer target and run each for up to 5 seconds
         working-directory: rust/fuzz
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
@@ -148,15 +148,7 @@ jobs:
         run: |
           host=$(rustc -vV | sed -n 's/^host: //p')
           cargo +nightly-2026-10-01 fuzz build --target "$host" --features libfuzzer
-          failed=0
-          for path in fuzz_targets/*.rs; do
-            target=$(basename "$path" .rs)
-            echo "fuzz target: $target"
-            mkdir -p "corpus/$target" "artifacts/$target"
-            "$CARGO_TARGET_DIR/$host/release/$target" \
-              "-artifact_prefix=artifacts/$target/" -max_total_time=5 "corpus/$target" || failed=1
-          done
-          exit "$failed"
+          bash ../../scripts/run-fuzz-smoke.sh "$CARGO_TARGET_DIR/$host/release" 5
 
   golden:
     name: golden

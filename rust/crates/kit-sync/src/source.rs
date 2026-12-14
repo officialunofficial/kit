@@ -15,6 +15,11 @@ use crate::error::SyncError;
 
 /// A remote repository. Read-only backends keep the default push refusal.
 pub trait RemoteSource {
+    /// A shared handle for independent pack reads. Sources default to serial reads.
+    fn parallel_download_source(&self) -> Option<&(dyn RemoteSource + Sync)> {
+        None
+    }
+
     /// Whether the remote supports the attestation log. Unknown sources refuse.
     fn supports_attestations(&self) -> bool {
         false
@@ -270,6 +275,10 @@ impl<'a> TransportSource<'a> {
 }
 
 impl RemoteSource for TransportSource<'_> {
+    fn parallel_download_source(&self) -> Option<&(dyn RemoteSource + Sync)> {
+        self.transport.supports_parallel_downloads().then_some(self)
+    }
+
     fn supports_download_window(&self) -> bool {
         self.transport.supports_download_window()
     }

@@ -15,7 +15,7 @@ set -l __kit_subcommands \
     init add rm mv restore reset hash cat cat-file show tree ls-tree ls-files rev-parse rev-list merge-base show-ref for-each-ref symbolic-ref update-ref ref commit log reflog status diff branch checkout switch clean \
     tag config merge push pull fetch stash worktree clone remote key grant epoch visibility keygen \
     cherry-pick revert rebase bisect rerere gc grep shortlog range-diff archive describe apply am sparse-checkout serve mcp git blame prove verify \
-    verify-proof closure attest verify-attest self version help
+    verify-proof closure attest verify-attest trust self version help
 
 # Subcommand list (only when no subcommand has been entered yet).
 complete -c kit -n "not __fish_seen_subcommand_from $__kit_subcommands" \
@@ -28,15 +28,15 @@ complete -c kit -n "not __fish_seen_subcommand_from $__kit_subcommands" \
     -l version -s V -d "Print version"
 
 # Per-subcommand flags (kept minimal, mirrors kit.bash).
-complete -c kit -n "__fish_seen_subcommand_from add" \
+complete -c kit -n "__fish_seen_subcommand_from add; and not __fish_seen_subcommand_from trust remote worktree" \
     -l all -s A -d "Stage all changes incl. deletions"
-complete -c kit -n "__fish_seen_subcommand_from add" \
+complete -c kit -n "__fish_seen_subcommand_from add; and not __fish_seen_subcommand_from trust remote worktree" \
     -l update -s u -d "Restage only tracked files"
-complete -c kit -n "__fish_seen_subcommand_from add" \
+complete -c kit -n "__fish_seen_subcommand_from add; and not __fish_seen_subcommand_from trust remote worktree" \
     -l force -s f -d "Stage an ignored path"
-complete -c kit -n "__fish_seen_subcommand_from add" \
+complete -c kit -n "__fish_seen_subcommand_from add; and not __fish_seen_subcommand_from trust remote worktree" \
     -l dry-run -s n -d "Show what would be staged"
-complete -c kit -n "__fish_seen_subcommand_from add" \
+complete -c kit -n "__fish_seen_subcommand_from add; and not __fish_seen_subcommand_from trust remote worktree" \
     -l patch -s p -d "Interactively choose hunks to stage"
 complete -c kit -n "__fish_seen_subcommand_from rm" \
     -l cached -d "Stage removal only; keep worktree file"
@@ -288,7 +288,7 @@ complete -c kit -n "__fish_seen_subcommand_from push" \
 complete -c kit -n "__fish_seen_subcommand_from push" \
     -l dry-run -d "Show what would be pushed"
 complete -c kit -n "__fish_seen_subcommand_from clone" \
-    -l depth -x -d "Clone the last N commits of each branch"
+    -l depth -x -d "Clone N generations from each branch tip"
 complete -c kit -n "__fish_seen_subcommand_from clone" \
     -l sparse -d "Sparse checkout"
 complete -c kit -n "__fish_seen_subcommand_from clone" \
@@ -465,7 +465,20 @@ complete -c kit -n "__fish_seen_subcommand_from self; \
     and __fish_seen_subcommand_from update" \
     -l format -d "Output format" -a "human json"
 
+complete -c kit -n "__fish_seen_subcommand_from verify; and not __fish_seen_subcommand_from git closure" -l full -d "Check all ancestor signatures"
+complete -c kit -n "__fish_seen_subcommand_from verify; and not __fish_seen_subcommand_from git closure" -l trusted -d "Require a listed signer for the named object"
+complete -c kit -n "__fish_seen_subcommand_from verify; and not __fish_seen_subcommand_from git closure" -l trust-roots -r -d "Trust roots path"
+
+complete -c kit -n "__fish_seen_subcommand_from trust; and not __fish_seen_subcommand_from add list remove" -a "add list remove"
+complete -c kit -n "__fish_seen_subcommand_from trust; and __fish_seen_subcommand_from add list remove" -l trust-roots -r -d "Trust roots path"
+complete -c kit -n "__fish_seen_subcommand_from trust; and __fish_seen_subcommand_from add" -l kind -x -a "ed25519 p256-sec1 secp256k1"
+complete -c kit -n "__fish_seen_subcommand_from trust; and __fish_seen_subcommand_from add" -l force -d "Replace a registered key"
+complete -c kit -n "__fish_seen_subcommand_from trust; and __fish_seen_subcommand_from list" -l json -d "List entries as JSON"
+complete -c kit -n "__fish_seen_subcommand_from trust; and __fish_seen_subcommand_from remove" -l yes -d "Confirm removal"
+
 # attest / verify-attest flags.
+complete -c kit -n "__fish_seen_subcommand_from verify-attest" -l predicate-type -x -d "Require an exact predicate type"
+complete -c kit -n "__fish_seen_subcommand_from verify-attest" -l format -x -a "default json" -d "Output format"
 complete -c kit -n "__fish_seen_subcommand_from attest" \
     -l commit -d "Commit hash" -r
 complete -c kit -n "__fish_seen_subcommand_from attest" \
@@ -570,8 +583,8 @@ complete -c kit -n "__fish_seen_subcommand_from checkout" -s b -d "Create a bran
 complete -c kit -n "__fish_seen_subcommand_from checkout" -s B -d "Create-or-reset a branch and switch to it" -r
 complete -c kit -n "__fish_seen_subcommand_from checkout" -s f -l force -d "Discard local changes that block the switch"
 complete -c kit -n "__fish_seen_subcommand_from merge-base" -l is-ancestor -d "Test ancestry: exit 0/1, no output"
-complete -c kit -n "__fish_seen_subcommand_from rev-list" -l count -d "Print the number of commits"
-complete -c kit -n "__fish_seen_subcommand_from rev-list" -s n -l max-count -d "Limit number of commits" -r
+complete -c kit -n "__fish_seen_subcommand_from rev-list; and not __fish_seen_subcommand_from trust" -l count -d "Print the number of commits"
+complete -c kit -n "__fish_seen_subcommand_from rev-list; and not __fish_seen_subcommand_from trust" -s n -l max-count -d "Limit number of commits" -r
 # New flags on existing commands.
 complete -c kit -n "__fish_seen_subcommand_from diff" -l exit-code -d "Exit 1 when there are differences"
 complete -c kit -n "__fish_seen_subcommand_from diff" -l quiet -d "Like --exit-code but print nothing"
@@ -609,7 +622,7 @@ complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subco
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -s p -l prune -d "Delete remote-tracking refs gone from the remote"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l tags -d "Fetch every remote tag (the default)"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l no-tags -d "Fetch no tags"
-complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l depth -x -d "Fetch the last N commits of each branch"
+complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l depth -x -d "Fetch N generations from each branch tip"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l deepen -x -d "Fetch N more generations below the shallow boundary"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l unshallow -d "Fetch the whole history"
 complete -c kit -n "__fish_seen_subcommand_from fetch; and not __fish_seen_subcommand_from git" -l no-verify-signatures -d "Skip signature verification of fetched objects"

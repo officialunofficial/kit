@@ -23,13 +23,15 @@ Use its `--check` option to find stale digests.
 | `auth-v2` | SPEC-TRANSPORT-CONNECT | `auth_v2_ref.py`, `blake3_subtree_ref.py` (`part.json`) |
 | `closure` | SPEC-DISCLOSURE, SPEC-PACKFILE | `closure_ref.py` |
 | `disclosure` | SPEC-DISCLOSURE | `disclosure_ref.py` |
+| `ed25519` | SPEC-SIGNING | `ed25519_ref.py` |
 | `fastcdc` | SPEC-FASTCDC | `objects_ref.py` |
-| `formats` | SPEC-OBJECTS, SPEC-MERKLE-OBJECTS, SPEC-TRANSPORT-CONNECT, SPEC-SPARSE-CHECKOUT, SPEC-WORKTREE | `formats_ref.py` |
+| `formats` | SPEC-HISTORY-PROOF, SPEC-SHALLOW, SPEC-OBJECTS, SPEC-MERKLE-OBJECTS, SPEC-TRANSPORT-CONNECT, SPEC-SPARSE-CHECKOUT, SPEC-WORKTREE | `formats_ref.py` |
 | `git-bridge` | SPEC-GIT-BRIDGE | `git_bridge_ref.py` |
 | `git-import` | SPEC-GIT-IMPORT | `git_bridge_ref.py` |
 | `grants` | SPEC-WRITE-GRANTS | `grants_ref.py` |
 | `history` | SPEC-HISTORY-PROOF | `history_ref.py` |
 | `http-objects` | SPEC-HTTP-OBJECTS, SPEC-DISCLOSURE | `http_objects_ref.py` |
+| `local_pack_mixed` | SPEC-OBJECTS, SPEC-PACKFILE | `local_pack_ref.py` |
 | `objects` | SPEC-OBJECTS, SPEC-SIGNING | `objects_ref.py` |
 | `pack-v2` | SPEC-PACKFILE, SPEC-DELTA | `pack_ref.py` |
 | `proofs` | SPEC-MERKLE-OBJECTS | `proofs_ref.py` |
@@ -52,6 +54,14 @@ the object ids, the pack list, the sparse cache and the stash manifest.
 test rewrites them. The test `kit-core/tests/formats_stay_readable.rs` reads
 them, and the vectors of the other directories, with the current readers.
 CONTRIBUTING, "Formats stay readable", states the rule.
+
+`formats/shallow.txt` pins two sorted boundary IDs with lowercase hex and a final LF.
+
+`formats/ancestry-v1.bin` and `formats/ancestry-v2.bin` pin both root
+formulas for a one-commit history. The reader recomputes the version 1
+root and writes version 2. `formats/scrub-v2.bin` pins a verification
+window in a separate generation. The `history-mmr` tests read these records.
+`formats_ref.py` reconstructs them from SPEC-HISTORY-PROOF §2.3, §4.2 and §4.5.
 
 `formats/stash-08-*` is a stash that kit 0.8.1 saved: its manifest and the loose
 objects of its repository, copied as that release wrote them. They have no
