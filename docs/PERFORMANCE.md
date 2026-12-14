@@ -72,6 +72,56 @@ The size rows cover 100 small files, a clone of the 10,000 small files, one
 - Compare the standard deviation with the difference between the means. When the
   ranges overlap, the data does not show a winner.
 
+## Status with untracked files
+
+The warm stat cache covers tracked paths. Status still reads each untracked
+regular file to report its object id to library callers and surface read
+errors. It can discard the file objects after hashing. Only tracked files
+can need a byte comparison when the stored and working copies use different
+chunk boundaries.
+
+To measure that cost, commit one 100 MiB file of random bytes. Wait for the
+index timestamp to settle and run `kit status --porcelain` twice. Keep the
+tracked file unchanged. Time the same command in each of these worktrees.
+
+| Untracked data | What it measures |
+|---|---|
+| None | Process startup and a warm index. |
+| One 100 MiB file | Reading and hashing a file the size of the tracked one. |
+| One 1 GiB file | How time and memory scale with the number of chunks. |
+| 100 directories of 100 files of 1 KiB each | Directory traversal and per-file overhead. |
+
+Use fresh random bytes for the untracked files. Keep the fixtures identical
+across builds. Alternate the order of the builds and compare stdout, stderr
+and exit status. After two warmups per build and workload, report the median
+and 95th percentile of 20 runs and the maximum resident set size. The data
+sizes above count file contents, not physical disk reads.
+
+## History verification on a fast-forward
+
+With `history-mmr`, a publisher normally rechecks a window of the
+verified prefix. It walks the whole chain when the window reaches the
+end or the scrub state is missing or stale. The rotating window saves
+object reads. The publisher still rebuilds the proof index and writes
+a complete snapshot, so total work grows with history length.
+
+To compare with a full walk on every update, run this from `rust/` on
+a local filesystem with room for 100,065 loose commits.
+
+```sh
+cargo test --locked -p kit-core --features history-mmr --lib \
+  profile_scrub_window_vs_full_walk_every_publish -- --ignored --nocapture
+```
+
+The two branches publish identical prewritten commits. Removing one
+branch's scrub record forces a full walk. The test alternates which
+branch goes first and checks the roots after every update. It reports
+elapsed time, p95 and maximum latency for a complete lap, including the
+full walk at the end. Compare totals on the same machine. A short sample
+that misses that last update understates the cost. The two branches share
+a warm filesystem cache. This comparison excludes initial object creation
+and cannot predict cold storage latency.
+
 ## Concurrent writers
 
 `scripts/bench-multiwriter.sh` measures many writers against one remote root.
