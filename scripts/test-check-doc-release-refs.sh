@@ -79,6 +79,16 @@ setup 1.2.3 v1.2.3
 printf '\nMeasured at commit `%s`.\n' "$(g rev-parse --short=7 HEAD)" >>"$work/repo/README.md"
 expect fail 'a short hash of a commit of the repository'
 
+# Fixed metadata gives one digits-only prefix and one letters-only prefix.
+for seed in 12 962; do
+    setup 1.2.3 v1.2.3
+    tree=$(g mktree </dev/null)
+    id=$(GIT_AUTHOR_DATE='1700000000 +0000' GIT_COMMITTER_DATE='1700000000 +0000' \
+        g commit-tree "$tree" -m "fixture $seed")
+    printf '\nMeasured at commit `%.7s`.\n' "$id" >>"$work/repo/README.md"
+    expect fail "a uniform hexadecimal prefix ($seed)"
+done
+
 setup 1.2.3 v1.2.3
 printf '\nhttps://github.com/o/r/commit/%s\n' "$(g rev-parse HEAD)" >>"$work/repo/docs/INSTALL.md"
 expect fail 'a full hash of a commit of the repository'

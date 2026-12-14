@@ -99,9 +99,7 @@ def check_hashes(root):
         with open(os.path.join(root, path), encoding="utf-8") as f:
             for number, line in enumerate(f, start=1):
                 for match in HASH.finditer(line):
-                    token = match.group(0)
-                    if re.search(r"[a-f]", token) and re.search(r"[0-9]", token):
-                        sites.append((path, number, token))
+                    sites.append((path, number, match.group(0)))
     if not sites:
         return []
     tokens = sorted({token for _, _, token in sites})
