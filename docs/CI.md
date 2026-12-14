@@ -90,7 +90,12 @@ The split follows guidance from Google and its partners:
 - `fuzz.yml` builds all fuzz targets once each night with a floating nightly toolchain. Each target runs for up to 100 inputs or 60 seconds. A failed target does not skip the rest. It keeps crash artifacts on GitHub. The `fuzz-smoke` job of `gates.yml` covers the pinned nightly.
 - `formal.yml` needs Java, Node and Apalache, and its jobs run for hours.
 - `macos.yml` runs the macOS test leg by hand only. A maintainer starts it before a release. It never runs on a push or a pull request.
-- `dependabot-auto-merge.yml` acts on pull requests of Dependabot.
+- `dependabot-auto-merge.yml` runs when either required workflow finishes.
+  It reads only the merge script from the default branch. It checks the open
+  pull request and its single verified Dependabot commit against the run's
+  head commit. Every dependency must declare a patch or minor update in the
+  signed message. Both required checks must pass on that same commit.
+  GitHub rejects the merge if the head changes. Other updates need review.
 - `release-plz.yml` opens the release pull request. It does nothing until a maintainer enables it with a repository variable.
 - `release.yml` signs and publishes a release. The signing identity is the workflow itself.
 - `release-verify.yml` runs by hand after a release. Its Homebrew check needs a macOS runner.
