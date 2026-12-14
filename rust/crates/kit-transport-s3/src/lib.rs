@@ -17,10 +17,10 @@
 //! construction; the first signed call surfaces
 //! [`TransportError::AccessDenied`].
 //!
-//! Retry policy mirrors SPEC-TRANSPORT §7 via
-//! [`kit_core::protocol::BackoffIterator`]: 5xx, HTTP 408 and 429 retry up to
-//! 5 attempts; `412 Precondition Failed` NEVER retries so CAS writes
-//! can't silently turn into duplicate PUTs.
+//! [`BackoffIterator`] allows five retries after the initial request.
+//! A connection failure, HTTP 408, 429 or 5xx can trigger a retry.
+//! A pack upload also checks the S3 error code (SPEC-TRANSPORT §6.5).
+//! A ref write stops on a failed precondition.
 //!
 //! A pack streams both ways (SPEC-TRANSPORT §6.7). `upload_pack` hashes
 //! the body once for the SigV4 payload hash, then sends it in one sized
@@ -340,9 +340,7 @@ impl S3Transport {
 
     // -- HTTP core --
 
-    /// Make a signed HTTP request with exponential-backoff retry on
-    /// 5xx / 408 / 429 / connection failures. Other 4xx returns
-    /// immediately.
+    /// Retry signed requests on 5xx, 408, 429 and connection failures.
     fn http_request(
         &self,
         method: &Method,
@@ -358,9 +356,8 @@ impl S3Transport {
         })
     }
 
-    /// Run `attempt` on the SPEC-TRANSPORT §7 ladder: again after a 5xx, a
-    /// 408, 429 or a connection failure, until the ladder runs out. Any other
-    /// error returns at once.
+    /// Apply the SPEC-TRANSPORT §7 delays to transient failures, including
+    /// upload errors classified under §6.5.
     fn retrying(
         &self,
         mut attempt: impl FnMut() -> Result<HttpResponse, AttemptError>,

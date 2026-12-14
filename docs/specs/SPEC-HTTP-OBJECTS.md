@@ -8,7 +8,9 @@ audience: implementers of HTTP object servers, caches, browsers, and disclosure 
 # SPEC-HTTP-OBJECTS: HTTP object serving and proofs
 
 Status: **Draft, normative.** The contract is pinned by the golden vectors;
-HTTP adapters and the span verifier follow later.
+The Rust and WebAssembly readers verify disclosure spans. A valid span
+proves the returned bytes against a commit. It does not establish HTTP
+authorization or freshness.
 Scope: repository selection, URL parsing, published-content resolution,
 HTTP representations, read authorization and admission, URL-token carriage,
 and browser access. This document changes no protobuf schema.
@@ -480,10 +482,10 @@ applicable reader-view `kit.transport.v1.RedactionNotice`, with
 tombstoned id ahead of 304, and 451 precedence against 304 and
 Admission, including the tombstoned-manifest chunk case.
 
-Token-bearing URL vectors, the product KDSP verifier, verifier bindings, HTTP query ranges and Workers prefetch are
-future work. Signed-read HTTP GETs and schema
-extensions for an object-id admission field or token principal require
-separate work.
+The Rust reader in `rust/crates/kit-core/src/verify/span.rs` and its
+WebAssembly binding in `rust/crates/kit-wasm/src/verify.rs` check KDSP
+spans. The span checks do not cover token carriage, range selection,
+prefetch or signed HTTP requests.
 
 ## 10. Version history
 

@@ -27,6 +27,26 @@ on the release pull request too.
 Before a release, start the slow jobs and the macOS leg by hand on the release
 commit. A red slow job blocks the release.
 
+## S3 streaming checks
+
+The serial checks run SSH locally. They exclude the S3 cases because the
+runner has no bucket. Run those cases separately from `rust/` against a
+disposable S3-compatible bucket. Each case writes under a unique prefix.
+Allow space for a 1 GiB transfer and discard the bucket afterward.
+
+Set `KIT_TEST_S3_ENDPOINT`, `KIT_TEST_S3_BUCKET`, `KIT_TEST_S3_ACCESS_KEY`
+and `KIT_TEST_S3_SECRET_KEY` in the test environment. Use credentials scoped
+to that bucket. `KIT_TEST_S3_REGION` defaults to `us-east-1`. A missing
+required setting fails the run.
+
+```sh
+cargo test --locked -p kit-bin --features s3 --test ssh_s3_streaming -- --ignored --test-threads=1 s3::
+```
+
+The cases check that an upload matches its signed bytes, short or changed
+bodies fail, error responses stay out of the download sink, attestations
+stay separate from objects and heap use stays bounded during transfer.
+
 ## Why this split
 
 The split follows guidance from Google and its partners:
@@ -67,7 +87,7 @@ The split follows guidance from Google and its partners:
 - `proto.yml` runs the `buf` breaking check against the base branch and the generated-code check.
 - `semver.yml` needs the release tags in the git history. It runs `scripts/check-semver.sh`.
 - `mutants.yml` runs for hours. A pull request mutates only the changed lines, and a weekly run sweeps the security crates.
-- `fuzz.yml` runs one job per fuzz target every night with a floating nightly toolchain. It keeps crash artifacts on GitHub. The `fuzz-smoke` job of `gates.yml` covers the pinned nightly.
+- `fuzz.yml` builds all fuzz targets once each night with a floating nightly toolchain. Each target runs for up to 100 inputs or 60 seconds. A failed target does not skip the rest. It keeps crash artifacts on GitHub. The `fuzz-smoke` job of `gates.yml` covers the pinned nightly.
 - `formal.yml` needs Java, Node and Apalache, and its jobs run for hours.
 - `macos.yml` runs the macOS test leg by hand only. A maintainer starts it before a release. It never runs on a push or a pull request.
 - `dependabot-auto-merge.yml` acts on pull requests of Dependabot.
