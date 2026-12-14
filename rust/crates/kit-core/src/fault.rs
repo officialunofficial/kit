@@ -4,8 +4,9 @@
 //! flushes.
 //!
 //! Built with the `fault-injection` feature,
-//! which only test builds turn on. A failure applies to every thread of the
-//! process until its guard drops, so a test that injects one runs alone.
+//! which only test builds turn on. Unit tests inject failures on the calling
+//! thread so concurrent tests can write to their own stores. Integration
+//! tests inject across worker threads and must run in isolation.
 
 use std::io;
 use std::sync::Arc;
@@ -21,28 +22,50 @@ pub enum Site {
     Store = 2,
 }
 
-static FAILING: AtomicU8 = AtomicU8::new(0);
+fn with_failures<T>(f: impl FnOnce(&AtomicU8) -> T) -> T {
+    #[cfg(test)]
+    {
+        thread_local! {
+            static FAILING: AtomicU8 = const { AtomicU8::new(0) };
+        }
+        FAILING.with(f)
+    }
+    #[cfg(not(test))]
+    {
+        static FAILING: AtomicU8 = AtomicU8::new(0);
+        f(&FAILING)
+    }
+}
 
 /// Every write at `site` fails as a full disk until the guard drops.
 #[must_use = "the failure ends when the guard drops"]
 pub fn fail_writes(site: Site) -> Guard {
-    FAILING.fetch_or(site as u8, Ordering::SeqCst);
-    Guard(site)
+    with_failures(|sites| sites.fetch_or(site as u8, Ordering::SeqCst));
+    Guard {
+        site,
+        #[cfg(test)]
+        thread_bound: std::marker::PhantomData,
+    }
 }
 
 /// Ends an injected failure when dropped.
 #[derive(Debug)]
-pub struct Guard(Site);
+pub struct Guard {
+    site: Site,
+    // A thread-local fault must clear on the thread that set it.
+    #[cfg(test)]
+    thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
+}
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        FAILING.fetch_and(!(self.0 as u8), Ordering::SeqCst);
+        with_failures(|sites| sites.fetch_and(!(self.site as u8), Ordering::SeqCst));
     }
 }
 
 /// The injected failure of a write at `site`, if any.
 pub(crate) fn check(site: Site) -> io::Result<()> {
-    if FAILING.load(Ordering::SeqCst) & site as u8 == 0 {
+    if with_failures(|sites| sites.load(Ordering::SeqCst)) & site as u8 == 0 {
         Ok(())
     } else {
         Err(io::Error::from(io::ErrorKind::StorageFull))
@@ -213,6 +236,27 @@ mod tests {
     use super::{SyncStep, on_sync};
     use crate::layout::RepoLayout;
     use crate::store::ObjectStore;
+
+    #[test]
+    fn a_full_disk_in_one_unit_test_leaves_other_threads_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ObjectStore::init_loose(&RepoLayout::single(dir.path())).unwrap();
+        for site in [super::Site::Store, super::Site::Spool] {
+            let full = super::fail_writes(site);
+            assert_eq!(
+                super::check(site).unwrap_err().kind(),
+                std::io::ErrorKind::StorageFull
+            );
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    super::check(site).unwrap();
+                    store.write(b"unrelated write").unwrap();
+                });
+            });
+            drop(full);
+            super::check(site).unwrap();
+        }
+    }
 
     #[test]
     fn the_hook_sees_each_dirent_flush_until_its_guard_drops() {
