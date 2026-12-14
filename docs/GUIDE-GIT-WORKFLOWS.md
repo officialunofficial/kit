@@ -86,6 +86,9 @@ and merges are skipped; keep contribution branches linear.
 
 ### A real fork (PRs)
 
+`kit git export` needs full history. If `kit rev-parse --is-shallow-repository`
+prints `true`, run [`kit fetch --unshallow`](CLI.md#shallow-history) first.
+
 ```console
 $ kit git export --passthrough --remote-name upstream git@github.com:you/repo.git
 ```

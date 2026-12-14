@@ -99,10 +99,7 @@ fn verify_trusted_fails_closed_for_unregistered_signer() {
             "HEAD",
         ],
     );
-    assert!(
-        !out.status.success(),
-        "verify --trusted must fail closed for an unregistered signer: {out:?}"
-    );
+    assert_eq!(out.status.code(), Some(65));
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(
         stdout.contains("not in the trust-roots registry"),
@@ -155,6 +152,34 @@ fn verify_trusted_passes_for_registered_signer() {
 }
 
 #[test]
+fn full_verification_applies_trust_only_to_the_named_commit() {
+    let (td, _) = repo_with_signed_commit();
+    let root = td.path();
+    let generated = run_in(root, &["keygen", "--force", "--print-pubkey"]);
+    assert!(generated.status.success());
+    let keyid = std::str::from_utf8(&generated.stdout).unwrap().trim();
+    let path = root.join("trust-roots.toml");
+    write_trust_roots(&path, keyid, keyid.strip_prefix("ed25519:").unwrap());
+    fs::write(root.join("a.txt"), b"second").unwrap();
+    assert!(run_in(root, &["add", "a.txt"]).status.success());
+    assert!(run_in(root, &["commit", "-m", "second"]).status.success());
+    let verify = |rev: &str| {
+        run_in(
+            root,
+            &[
+                "verify",
+                "--full",
+                "--trust-roots",
+                path.to_str().unwrap(),
+                rev,
+            ],
+        )
+    };
+    assert!(verify("HEAD").status.success());
+    assert_eq!(verify("HEAD~1").status.code(), Some(65));
+}
+
+#[test]
 fn tampered_commit_fails_trusted_verify_on_signature_not_just_trust() {
     // Even a signer that IS registered must not pass if the object
     // bytes were tampered — the trust cross-check is layered on top of
@@ -189,7 +214,7 @@ fn tampered_commit_fails_trusted_verify_on_signature_not_just_trust() {
             &new_hash,
         ],
     );
-    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(65));
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(
         stdout.starts_with("bad:") && !stdout.contains("trust-roots registry"),

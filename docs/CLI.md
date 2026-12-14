@@ -137,7 +137,10 @@ Working-tree commands:
   (matching git's default `core.quotePath`). `-z` (which implies
   porcelain) NUL-terminates records and emits **raw, unquoted** paths &mdash;
   the round-trip-safe form for paths containing newlines or other special
-  bytes. Empty stdout means clean. A staged deletion and a staged addition
+  bytes. Check the exit code first. Empty porcelain output means clean
+  only on success. Status hashes untracked files to report object IDs to
+  library callers, so an unreadable file can fail the command.
+  A staged deletion and a staged addition
   pair into a rename with the same similarity detection as `kit diff`
   (default 50%); `--find-renames=<n>` sets the threshold and `--no-renames`
   turns it off.
@@ -770,18 +773,20 @@ History / commits:
   unrecognized key verifies identically to one from a key you actually
   trust. Pass `--trusted` (or `--trust-roots <path>`) to additionally
   cross-check `signer` against the trust-roots registry `kit trust`
-  manages, failing closed (nonzero exit, distinct from a bad-signature
-  failure) on an unlisted signer. `--trust-roots` defaults to
+  manages. An unlisted signer and a bad signature both exit with code 65.
+  The diagnostic distinguishes them. Only the named object's signer
+  must appear in the registry, even with `--full`. `--trust-roots` defaults to
   `$XDG_CONFIG_HOME/kit/trust-roots.toml`; an in-repo path is refused
   unless passed explicitly (see `kit trust` below and
   `docs/THREAT-MODEL.md` §5). A verified signature proves the embedded
   signer produced the commit; it does not bind that signer to a person
-  or organization. `--full` also checks the signature of each commit of
-  the revision's history and prints `ok: history verified`. In a shallow
-  repository `kit verify` checks each commit of the window below the
-  revision and prints one line that names the shallow boundary; the
-  commits beyond it are neither verified nor reported as unsigned, and
-  `--full` exits `65` (`DATAERR`) with a hint to run
+  or organization. `--full` also checks each commit in the revision's
+  history. For a signed tag, kit walks history only when the tag points
+  directly to a commit. In a shallow repository, ordinary verification
+  checks the available history. It names the boundary only if the walk
+  reaches it. A complete walk prints `ok: history verified`. While any
+  boundary remains in the repository, `--full` exits `65` (`DATAERR`)
+  even on a complete branch and suggests
   `kit fetch --unshallow` (SPEC-SHALLOW §3.3).
 - `kit prove <revision> [<path>] [--chunk N | --range OFFSET:LEN]
   [-o FILE] [--format=json]` &mdash; build a disclosure
@@ -1426,7 +1431,7 @@ Branches / refs:
   entries, computes the live set reachable from the retention roots (refs,
   stash, in-progress operations, attestations, and the recovery log of
   commits superseded by `commit --amend`/`reset`/`rebase`), then deletes
-  unreachable objects older than the grace window (default 14 days). It also
+  unreachable objects at least as old as the grace window (default 14 days). It also
   retires local packs that are wholly dead past grace, rewrites packs that
   hold a quarter or more garbage, merges small packs and retires duplicate
   packs, copying what must survive into new packs before it retires the
@@ -1435,12 +1440,14 @@ Branches / refs:
   fetch, push or add held the store lock; the exit code does not change.
   `-n`/`--dry-run` reports what would be pruned without deleting, and
   reports packed garbage.
-  `--grace-secs 0` prunes every unreachable object, but **bypasses the
-  grace window** &mdash; the grace window is gc's concurrency-safety net (some
-  root-publishing paths such as `tag` and `fetch` write an object before
-  publishing the ref that makes it reachable), so `--grace-secs 0` must
-  only be run when **no other kit process is operating on the repo**
-  (gc prints a warning). **Fail-closed:** a missing/corrupt root, a
+  **Run zero-grace collection only when the repository is idle.**
+  Some writers store objects before publishing a ref. Collection can
+  remove an unreferenced object as soon as its age reaches the grace
+  window. A writer may reuse bytes with an old modification time.
+  Keep collection separate from long or stalled imports and from writes
+  when filesystem clocks disagree. See the
+  [concurrency rules](specs/SPEC-GC.md#concurrent-writers-and-the-grace-window).
+  **Fail-closed:** a missing/corrupt root, a
   malformed ref, or the reachability cap aborts the run with nothing
   deleted, and an object whose age can't be read is kept. See
   [`docs/specs/SPEC-GC.md`](specs/SPEC-GC.md).
@@ -1522,7 +1529,7 @@ area &mdash; there are no unmerged index stages (SPEC-INDEX is unchanged).
 | `am/`                         | paused `kit am` state (`orig-head`, `next`, `last`, and the mails `0001`...) |
 | `rebase-apply/`               | rebase state (`head-name`, `orig-head`, `onto`, `todo`, `actions`, `done`) plus a `kit-conflicts` sidecar when paused. `actions` lists the steps that remain, one per line: `pick`, `reword`, `squash`, `fixup` and `edit` take the next commit of `todo` in turn, and `exec <command>` takes none. A plan with no `edit` or `exec` step writes only the keywords, one per commit of `todo`; any other plan starts the file with the line `kit-rebase-actions 2`, which a reader without `edit` and `exec` refuses as malformed state. `strategy-option` holds `ours` or `theirs` when the rebase runs with `-X`. An `update-ref <branch>` step in `actions` also takes no commit and needs the version line. `update-refs` holds one line per branch that `--update-refs` moves, `<old> <new> <branch>`, with `-` as `<new>` until its step runs |
 
-Remote / sync:
+### Remote configuration
 
 - `kit remote [-v|--verbose] [--format=json]` &mdash; list the configured
   remotes. Bare `remote` prints **one remote name per line** (git-shaped);
@@ -1560,7 +1567,31 @@ Remote / sync:
   step on its own: a remote where nobody runs it stays correct, and its
   clones download one pack per push.
 
-Clone, fetch and pull also fetch portable attestations by default. They read
+### Shallow history
+
+`kit clone` fetches full history by default. To limit the download, use
+`kit clone --depth N`. Depth counts generations from each branch tip,
+including the tip. A merge can bring in several commits at one generation.
+
+| Remote | Shallow clone and fetch |
+|---|---|
+| SSH (`kit+ssh`) | Requires a server that advertises `HelloResponse.download_window`. |
+| Connect (`kit+https` or loopback `kit+http`) | Requires a server that advertises `supports_download_window`. |
+| File, S3 or closure export | Unsupported. |
+
+If the remote cannot serve a depth, kit refuses the request. A depth that
+covers the entire history leaves no shallow boundary. Use
+`kit rev-parse --is-shallow-repository` to check.
+
+By default, kit checks the signatures of the commits it receives. It makes
+no claim about signatures beyond the boundary. `kit verify HEAD` reports
+the boundary if the walk reaches it. `kit verify --full HEAD` fails while
+the repository is shallow.
+See [SPEC-SHALLOW](specs/SPEC-SHALLOW.md) for the verification rules.
+
+### Remote transfers
+
+Full clones, fetches and pulls also fetch portable attestations by default. They read
 `refs/kit/attestmap` before listing code, then save valid envelopes whose
 subjects exist locally. Signature trust remains a `verify-attest` decision.
 Use `--no-attestations` or `fetch.attestations = false` to skip this work.
@@ -1574,19 +1605,16 @@ attestation support warn once per command and skip the log.
   [--tags | --no-tags] [--no-attestations | --refetch-attestations]
   [--no-verify-signatures] [-q|--quiet] <url> [<dir>]`
   &mdash; clone a repository into `<dir>` (defaults to the final URL path
-  segment). The clone takes the remote's tags as `kit fetch` does; a refused
+  segment). A full clone takes the remote's tags as `kit fetch` does. A refused
   tag prints its line and the clone exits 1 after the checkout. `--sparse
   <pattern>...` persists the patterns and materializes only the
   matching files via the verifiable sparse-checkout pipeline (requires
   a build with `--features sparse-checkout`). Note this is an
   **enhancement over git**: kit's `--sparse` takes one or more PATTERN
   arguments, whereas git's `clone --sparse` is a boolean flag (it cones
-  to the top-level files and you add patterns afterward). `--depth N` makes a
-  shallow clone (SPEC-SHALLOW): it fetches the last `N` commits of each branch
-  and records the boundary in `.kit/shallow`. Only a remote that builds packs
-  serves it, `kit+https` or `kit+ssh`; a file or S3 remote fails with "this
-  remote cannot serve a shallow fetch". A shallow clone takes no tags and
-  checks the signature of each commit it holds. `N` is from 1 to 2147483647,
+  to the top-level files and you add patterns afterward). `--depth N` requests
+  [shallow history](#shallow-history) and skips tags and attestations.
+  kit records any boundary in `.kit/shallow`. `N` is from 1 to 2147483647,
   and `--depth` does not combine with `--sparse`.
   The clone keeps cutting large files like its source: it records the
   chunker of the first chunked file at the cloned HEAD (see `kit config
@@ -1612,13 +1640,14 @@ attestation support warn once per command and skip the log.
   [--no-attestations | --refetch-attestations]
   [--depth N | --deepen N | --unshallow]
   [--no-verify-signatures] [--format=json] [-q|--quiet]` &mdash; download from
-  remote without merging. `--depth N` fetches the last `N` commits of each
+  remote without merging. `--depth N` fetches up to `N` generations of each
   remote branch, `--deepen N` fetches `N` more generations below each commit of
   the boundary, as git does, and `--unshallow` fetches the full history and removes
   `.kit/shallow` (SPEC-SHALLOW §8.4). In a shallow repository, a fetch or pull
-  without them keeps the depth of each branch. These fetches take no tags and
-  no attestations, and need a remote that builds packs. `--unshallow` in a
-  repository that is not shallow fails. After the branches it takes every remote tag
+  without them keeps the depth of each branch. These requests, including
+  `--unshallow`, skip tags and attestations and require a remote that serves
+  [shallow history](#shallow-history). `--unshallow` fails in a full repository.
+  A plain fetch in a full repository takes every remote tag by default
   (SPEC-TRANSPORT §1.4); `--tags` says so explicitly, and `--no-tags` skips
   them. The last of the two flags wins. A tag publishes to `refs/tags/<t>` only
   once its closure is local, its tag object carries its name and, with
@@ -2449,23 +2478,18 @@ These are documented behaviors, not bugs:
   directly, so it also covers a tracked file that matches an ignore rule
   (`.gitignore`/`.kitignore`). `<commit>` defaults to `HEAD`.
 
-### Commands deliberately not implemented (by design)
+### Renames and recovery
 
-Several Git commands that were once "wontfix-by-design" have been
-**reinstated under safety guards** as part of the git-parity
-porcelain-completion work: `kit revert`, `kit mv`, `kit clean`, and
-`kit reset --hard` are all available and documented above. Each keeps a
-kit data-loss guard &mdash; for example, `clean` and `reset --hard` refuse to delete or
-discard without an explicit `-f` &mdash; rather than adopting git's silent
-destructive default. `status`, `diff`, `show` and `log -p`/`--stat`
-detect renames by similarity, like git, and `merge`, `cherry-pick`,
-`revert` and `rebase` follow a renamed file.
+`kit clean` and `kit reset --hard` require `-f` before discarding work.
+`status`, `diff`, `show` and `log -p` or `log --stat` detect renames by
+similarity. Merge, cherry-pick, revert and rebase follow renames when
+applying edits. A rename on one side and a deletion on the other produce
+a conflict.
 
-Note: object garbage collection (`kit gc`) **is shipped**.
-History-rewriting commands (`commit --amend`, `reset`, `rebase`) record
-the superseded commit in the recovery log, and `kit gc` reclaims
-unreachable objects once they fall outside the grace window. See
-[`docs/specs/SPEC-GC.md`](specs/SPEC-GC.md).
+If a merge, cherry-pick or revert published its commit but stopped
+before clearing the operation state, `--abort` and `--continue` keep that
+commit and clear the stale state. Check the branch tip before choosing
+how to undo a completed change. See [publication and recovery](specs/SPEC-OBJECTS.md#10-storage).
 
 ## Config keys
 

@@ -8,7 +8,7 @@
 //! `sparse-checkout` feature): the patterns are persisted to
 //! `.kit/sparse-checkout` and a verifiable sparse checkout is performed
 //! after the pull. `--depth N` makes a shallow clone (SPEC-SHALLOW): it
-//! fetches the last N commits of each branch from a remote that builds
+//! fetches N generations from each branch tip from a remote that builds
 //! packs, and records the boundary in `.kit/shallow`.
 
 use std::io::Write;
@@ -28,7 +28,7 @@ use crate::remote_dispatch;
     about = "Initialise a new repo and pull from a remote URL."
 )]
 struct CloneOpts {
-    /// Fetch only the last N commits of each branch (a shallow clone), and
+    /// Fetch only N generations from each branch tip (a shallow clone), and
     /// record the boundary in `.kit/shallow`. The remote must build packs:
     /// `kit+https` or `kit+ssh`.
     #[arg(long, value_name = "N", value_parser = depth_parser())]

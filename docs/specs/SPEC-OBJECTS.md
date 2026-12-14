@@ -665,12 +665,12 @@ An amend follows the same table. A recovery-log line that is durable while the
 ref is old is harmless: it names a commit that is still live. Between step 2
 and step 3 the ref and the index of a commit that changes the index are two renames
 that survive a crash separately, so the ref may be new while the index is old
-or the reverse; each is the old or the new value, never another. A commit that
-concludes a merge, a cherry-pick or a revert clears its state after step 3, so a
-crash between the two leaves the merge state over the new commit, and never a
-merge commit that lost its second parent. That leftover state is the existing
-stale merge state: a later `--abort` of that operation moves the branch back over the
-new commit and writes no recovery entry.
+or the reverse; each is the old or the new value, never another. A merge,
+cherry-pick or revert clears its operation state after publication. A crash
+between publication and cleanup can leave that state beside the completed
+commit. When kit recognizes the completed operation, both `--continue`
+and `--abort` clear the stale state and keep the published commit. A moved
+branch alone does not establish that the operation completed.
 
 For each local pair, the publisher MUST enforce this order. Hold the
 shared `format` guard or its exclusive lock from staging through the

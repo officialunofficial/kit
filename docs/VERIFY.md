@@ -99,40 +99,77 @@ repository size.
 
 ## 2. Trust model
 
-A verified proof (partial or full) establishes exactly one thing precisely,
-and nothing more: **the disclosed bytes are reachable from the trusted
-commit id through the chain in §1.** Read that narrowly. There are two
-further claims a verifier might care about, and this kit deliberately keeps
-them separate:
+Start with a commit id from a source you trust. If the same remote supplies
+both the id and the proof, it can choose an older commit and give a valid
+proof for it. A branch name is a movable pointer. To check a release, keep
+the id from the signed release and use that id for each check below.
 
-| Claim | What proves it | Who establishes it |
+| Question | Evidence | Limit |
 |---|---|---|
-| **content &harr; commit id** | the BLAKE3/BMT chain in §1 | the verifier, from the disclosed bytes alone &mdash; this is what `verify_disclosure` / `verify_closure*` check |
-| **commit &harr; signer** | an Ed25519 signature over the commit's signing bytes (SPEC-SIGNING §3) | the verifier, via `signature_valid` &mdash; still just cryptography, no external input needed |
-| **signer &harr; identity** | nothing in this kit | the caller's own policy: a trust-roots registry, an attestation, an out-of-band agreement |
+| Do the disclosed bytes belong to this commit? | Check the hash chain in §1 against the expected id. | A proof for another path or range can also be valid. Check what it disclosed. |
+| Which key signed the commit? | `kit verify <id>` checks the Ed25519 signature over the signing bytes. | Anyone can create a key and sign a commit. |
+| Do I trust that key? | `kit verify --trusted <id>` also requires the signer in your trust roots. | You establish who controls the key when you enroll it. |
+| Could this writer move this ref? | Check the remote's write policy and the authenticated request or session. | The commit signer and the writer can differ. |
+| Did a trusted key attest to this commit? | `kit verify-attest --commit <id> --predicate-type <URI>` checks the signed statement. | Your policy decides what the statement means. |
 
-`Disclosed.signer` / `Disclosed.signature_valid` (and the closure
-manifest's equivalent, since a closure's root can itself be a signed
-`Commit`/`Remix`/`Tag`) report whether the commit's *embedded* public key
-produced its *embedded* signature. That is real cryptographic work, but it
-says nothing about who that public key belongs to &mdash; binding a key to a
-person or an organization is exactly what `kit verify --trust-roots` (and
-`verify-proof --trusted --trust-roots`) layers on top, and it is the
-caller's responsibility to apply the same policy at the DA/verifier layer
-if identity matters there.
+### Signatures and trust roots
+
+By default, clone, fetch and pull check signatures against embedded keys.
+A successful fetch can bring in a commit from a key you have never seen.
+`kit verify --full --trusted <id>` checks signatures throughout the commit's
+history but looks up **only the named commit's signer** in the trust roots.
+In a shallow repository, `--full` fails. See [shallow history](CLI.md#shallow-history).
+
+`kit verify` and `kit verify-proof` use the user registry with `--trusted`.
+An explicit `--trust-roots <path>` implies that check. Choose the file
+independently of the repository under review. See the
+[trust-roots rules](THREAT-MODEL.md#5-trust-roots-scope).
+
+For a disclosure, `Disclosed.signer` and `Disclosed.signature_valid` report
+the embedded key and signature result. A library caller must enforce its
+own policy for the key.
 
 `kit verify-proof` treats `signature_valid == false` as a failure with or
 without trust roots. It exits `65` (`DATAERR`), prints `bad:` and the
-report, and writes no payload file. A script can rely on the exit code alone.
+report, and writes no payload file. A successful exit still requires the
+caller to check that the disclosure answers the intended question.
 
-One structural detail worth internalizing: `Commit`'s `message_hash` and
-`content_digest` fields are **inside** the commit id (they're part of the
-canonical bytes BLAKE3'd to produce it) but **outside** the signature (the
-signing bytes explicitly exclude them, SPEC-SIGNING §3 &mdash; otherwise a downstream re-computation of either annotation would
-silently shift the commit hash). Practically: those two fields are
-authenticated by the id check, not by the signature check. A verifier that
-cares about them should compare the commit-id-authenticated values, not
-assume a valid signature says anything about them.
+The commit id covers the canonical bytes, including `message_hash` and
+`content_digest`. The [signing bytes](specs/SPEC-SIGNING.md) exclude those
+two fields. Check the expected id to authenticate them.
+
+### Ref updates
+
+A branch can move without changing a single commit. A conditional update
+checks the old ref value to detect a concurrent change. The remote decides
+who can request the update.
+
+- File remotes rely on filesystem permissions. S3 remotes rely on the
+  object store's access policy for the credentials that sign the request.
+- Plain `kit serve <path>` permits writes by every session that reaches it.
+  SSH access controls decide who can start one. With `kit serve --root`,
+  the principal supplied by the SSH forced command must match the Ed25519
+  namespace owner to write. Address namespaces are read-only in this mode.
+- A Connect server applies its [write policy](specs/SPEC-TRANSPORT-CONNECT.md#75-namespace-and-write-policy).
+  Where it accepts [grants](specs/SPEC-WRITE-GRANTS.md), a write grant
+  delegates authority to a key for specific refs. The key still signs the
+  request. Adding a key to your local trust roots grants no remote access.
+
+### Attestation policy
+
+`kit verify-attest` uses trust roots even without extra flags. One envelope
+suffices if its first subject names the commit, a trusted signature verifies
+and the predicate type matches any requested URI. Other envelopes can fail.
+`--algorithm` filters only the human report. It leaves the exit status and
+JSON verdicts unchanged for valid algorithm names.
+
+For example, a trusted build service can sign a statement reporting a
+failed build. Check the signed predicate for the required outcome and
+confirm that the signer is authorized for that role. An attestation can
+also verify for an id beyond a shallow boundary while the commit itself
+remains unverified.
+
+### Check the requested disclosure
 
 **A verifier never trusts prover-supplied paths, offsets, positions, or
 lengths.** Every function in this kit returns *what it actually proved* &mdash;
@@ -691,10 +728,12 @@ own test harness should take.
   SHA-1 digest with no sub-file structure to build a partial proof over; a
   client that already trusts a git SHA-1 verifies it with git's own
   hashing, not this kit. Partial disclosure is a kit-id-only capability.
-- **Ancestry (history MMB) proofs are not part of this kit.** They are a real,
-  separately-scoped capability (see SPEC-DISCLOSURE) that needs a chain-side
-  anchor beyond a single commit id to be useful &mdash; "branch tip at block B
-  extends tip at block A." They are not implemented here.
+- **Ancestry needs a separate proof.** A disclosure bundle proves inclusion
+  under one commit. With `history-mmr`, the library can also prove membership
+  in the first-parent chain ending at an exact tip. The verifier needs a
+  trusted snapshot descriptor. A merge's other parents and the freshness
+  of the tip lie outside that guarantee. See
+  [first-parent ancestry](specs/SPEC-HISTORY-PROOF.md).
 - **Non-membership proofs** (proving a name is *absent* from a `Tree`) are
   reserved as disclosure `payload_kind 3` (`Absent`). A
   disclosure bundle only ever proves inclusion.

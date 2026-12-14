@@ -86,11 +86,12 @@ _kit() {
         'am:Apply a mailbox of patches as commits'
         'blame:Show line-level commit attribution'
         'prove:Build a disclosure bundle for a path, chunk, or byte range'
+        'trust:Manage the trust registry'
         'verify:Verify the signature on a commit'
         'verify-proof:Verify a disclosure bundle against a trusted commit id'
         'closure:Export or verify a commit object-set closure'
         'attest:Produce a signed DSSE attestation for a commit'
-        'verify-attest:Verify every attestation attached to a commit'
+        'verify-attest:Require a matching trusted attestation'
         'self:Self-management (self update)'
         'version:Print version'
         'help:Show help text'
@@ -377,7 +378,7 @@ _kit() {
                         '(-p --prune)'{-p,--prune}'[delete remote-tracking refs gone from the remote]' \
                         '(--tags --no-tags)--tags[fetch every remote tag (the default)]' \
                         '(--tags --no-tags)--no-tags[fetch no tags]' \
-                        '(--deepen --unshallow)--depth[fetch the last N commits of each branch]:N:' \
+                        '(--deepen --unshallow)--depth[fetch N generations from each branch tip]:N:' \
                         '(--depth --unshallow)--deepen[fetch N more generations below the shallow boundary]:N:' \
                         '(--depth --deepen)--unshallow[fetch the whole history]' \
                         '--no-verify-signatures[skip signature verification of fetched objects]' \
@@ -400,7 +401,7 @@ _kit() {
                     ;;
                 clone)
                     _arguments \
-                        '--depth[clone the last N commits of each branch]:N:' \
+                        '--depth[clone N generations from each branch tip]:N:' \
                         '--sparse[sparse-checkout pattern]:pattern:' \
                         '(--tags --no-tags)--tags[fetch every remote tag (the default)]' \
                         '(--tags --no-tags)--no-tags[fetch no tags]' \
@@ -679,6 +680,21 @@ _kit() {
                         '1:revision:' \
                         '2:path:_files'
                     ;;
+                trust)
+                    case $words[2] in
+                        add) _arguments '--kind[key kind]:kind:(ed25519 p256-sec1 secp256k1)' '--force[replace a registered key]' '--trust-roots[trust roots path]:path:_files' ;;
+                        list) _arguments '--json[list entries as JSON]' '--trust-roots[trust roots path]:path:_files' ;;
+                        remove) _arguments '--yes[confirm removal]' '--trust-roots[trust roots path]:path:_files' ;;
+                        *) _values 'operation' add list remove ;;
+                    esac
+                    ;;
+                verify)
+                    _arguments \
+                        '--full[check all ancestor signatures]' \
+                        '--trusted[require a listed signer for the named object]' \
+                        '--trust-roots[trust roots path]:path:_files' \
+                        '--help[show help]'
+                    ;;
                 verify-proof)
                     _arguments \
                         '--expect-path[require this authenticated path]:path:' \
@@ -743,7 +759,9 @@ _kit() {
                     _arguments \
                         '--commit[commit hash]:hash:' \
                         '--trust-roots[trust roots path]:_files' \
-                        '--algorithm[algorithm filter]:alg:' \
+                        '--predicate-type[require an exact predicate type]:URI:' \
+                        '--format[output format]:fmt:(default json)' \
+                        '--algorithm[filter the signature report]:alg:' \
                         '--help[show help]'
                     ;;
             esac

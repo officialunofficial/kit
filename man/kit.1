@@ -1312,9 +1312,9 @@ and
 then deletes the remote-tracking refs whose branch is gone from the remote;
 it deletes no local branch and no tag.
 .Cm fetch Fl Fl depth Ar N
-fetches the last
+fetches
 .Ar N
-commits of each remote branch and records the boundary in
+generations from each remote branch tip and records the boundary in
 .Pa .kit/shallow ;
 .Fl Fl deepen Ar N
 fetches
@@ -1341,9 +1341,9 @@ Clone a remote into a new working directory, with its tags unless
 .Fl Fl no-tags
 is given.
 .Fl Fl depth Ar N
-makes a shallow clone: the last
+fetches
 .Ar N
-commits of each branch, with the boundary in
+generations from each branch tip, with the boundary in
 .Pa .kit/shallow ,
 and no tags.
 Commands that walk history stop at the boundary;
@@ -1907,19 +1907,36 @@ instead emits
 and
 .Cm output
 keys.
-.It Cm verify Ar rev Op Fl Fl full
+.It Cm trust Cm add Ar keyid Ar pubkey-hex Op Fl Fl kind Ar kind Op Fl Fl trust-roots Ar path Op Fl Fl force
+Register a public key after checking its owner independently.
+The default kind is Ed25519.
+Replacing an existing entry requires
+.Fl Fl force .
+.It Cm trust Cm list Op Fl Fl trust-roots Ar path Op Fl Fl json
+List entries in the trust registry.
+.It Cm trust Cm remove Ar keyid Op Fl Fl trust-roots Ar path Fl Fl yes
+Remove a registered key.
+.It Cm verify Ar rev Op Fl Fl full Op Fl Fl trusted Op Fl Fl trust-roots Ar path
 Verify the signature on a commit, remix, or signed tag.
 .Ar rev
 is an object hash, a branch or tag name, or
 .Cm HEAD ;
 a tag name resolves to its annotated-tag object when one exists.
 .Fl Fl full
-also checks the signature of each commit of the revision's history; it
-needs the whole history and fails in a shallow repository.
+also checks every ancestor signature and fails in a shallow repository.
+.Fl Fl trusted
+requires the named object's signer in the trust registry.
+.Fl Fl trust-roots
+selects a registry and implies
+.Fl Fl trusted .
+Even with
+.Fl Fl full ,
+ancestor signers need not appear in that registry.
+A bad signature and an unlisted signer both return 65.
 In a shallow repository
 .Cm verify
-checks each commit of the window below the revision and prints a line that
-names the boundary, never a commit beyond it as verified.
+checks the available history and names any boundary it reaches.
+For a signed tag, kit walks history only if the tag points directly to a commit.
 .It Cm verify-proof Ar commit-id Ar bundle Op Fl Fl expect-path Ar path Op Fl Fl trusted Oo Fl Fl trust-roots Ar path Oc Oo Fl Fl format Ns = Ns Cm json Oc Oo Fl Fl payload-out Ar file Oc
 Verify a disclosure bundle against a trusted 64-hex commit id.
 .Ar commit-id
@@ -2024,20 +2041,20 @@ the full list
 .Em replaces
 .Cm attest.external_signer_args
 from config rather than appending to it.
-.It Cm verify-attest Oo Fl Fl commit Ar hash Oc Op Fl Fl trust-roots Ar path Op Fl Fl algorithm Ar filter
-Verify every attestation attached to the given commit. Returns success
-only if every attached envelope verifies.
+.It Cm verify-attest Oo Fl Fl commit Ar hash Oc Oo Fl Fl trust-roots Ar path Oc Oo Fl Fl algorithm Ar filter Oc Oo Fl Fl predicate-type Ar URI Oc Op Fl Fl format Ns = Ns Cm json
+Report all attestations for the commit.
+One envelope suffices if it binds the commit, has a trusted signature
+and matches the requested predicate type, if any.
+The command returns 1 for no attestations and 65 if none passes.
 .Fl Fl algorithm
-filters which signature lines are
-.Em displayed
-to the named algorithm; it does NOT change the pass/fail criterion — every
-envelope must still verify regardless of the filter, so it cannot be used to
-require that a specific algorithm signed.
+filters only the human report.
+It does not change the result or the signatures in the JSON report.
 .It Cm key Cm generate | Cm list | Cm import | Cm export | Cm delete
-Manage user-scoped keystore keys backed by the platform keystore
-(Keychain on macOS, libsecret/systemd-creds/YubiKey on Linux). Unlike
-.Cm keygen
-(which writes to a repo-local file), these keys persist across repos.
+Manage user-scoped signing keys across repositories.
+Available backends depend on the build and platform.
+They include encrypted software records, raw files, macOS Keychain
+and Linux Secret Service.
+The reserved systemd-creds and YubiKey backends are unavailable.
 .It Cm grant Cm create | Cm add | Cm list | Cm revoke
 Issue, import, list and revoke write and read grants (SPEC-WRITE-GRANTS).
 .Cm grant create
@@ -2277,6 +2294,8 @@ Receipts
 are rewritten after a successful swap, in the installer's format.
 There is no background update check; the command only ever acts when
 invoked.
+.It Cm help
+List commands and global flags.
 .It Cm version
 Print the version to stdout as
 .Ql kit <X.Y.Z> .

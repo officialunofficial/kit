@@ -471,20 +471,20 @@ its own `Writing objects` and `Unpacking objects` lines with real counts.
   `--force-with-lease` and `-u`. An S3 remote refuses every delete, since
   kit cannot delete there under a condition.
 - **Shallow clone.** `clone --depth N`, `fetch --depth N`, `fetch --deepen N`,
-  `fetch --unshallow` and `rev-parse --is-shallow-repository` work as in Git
-  ([SPEC-SHALLOW](specs/SPEC-SHALLOW.md)), and a clone at each depth holds the
-  commits that `git clone --depth` holds. The record is `.kit/shallow`. Git
-  also lists a root commit there when the depth reaches it; kit lists only
-  commits with a missing parent, so a depth that covers the history leaves no
-  record. Only a remote that builds packs serves a depth: a file or S3 remote
-  refuses it, and a shallow fetch takes no tags. `blame` credits older lines
+  `fetch --unshallow` and `rev-parse --is-shallow-repository` follow
+  [SPEC-SHALLOW](specs/SPEC-SHALLOW.md). Git defaults to a single branch
+  with `clone --depth`. kit counts generations from each remote branch tip.
+  Git includes root commits at the requested depth in its boundary record.
+  kit lists only commits with a missing parent in `.kit/shallow`, so a depth
+  that covers the history leaves no record. A [shallow fetch](CLI.md#shallow-history)
+  skips tags and attestations. `blame` credits older lines
   to the boundary commit as Git does. Where Git guesses, kit refuses:
   `merge`, `rebase` and `bisect` fail with a hint to deepen when they need a
   commit beyond the boundary, a push fails unless the remote head is in the
   window, and `git export` refuses a shallow repository. `verify` and
   `verify-attest` never report a commit beyond the boundary as verified, and
   `verify --full` needs the whole history.
-- **Tags on `fetch`, `pull` and `clone`.** kit takes every remote tag by
+- **Tags on `fetch`, `pull` and `clone`.** Full transfers take every remote tag by
   default, as Git's `--tags` does; Git follows only the tags that point into
   the fetched history. `--tags` is accepted and means the same, and
   `--no-tags` skips them. A tag publishes only once kit proves its closure,

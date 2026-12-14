@@ -216,6 +216,22 @@ fn verify_checks_the_window_and_names_the_boundary() {
 }
 
 #[test]
+fn verify_reports_complete_history_when_the_revision_reaches_no_boundary() {
+    let repo = Repo::new();
+    repo.commit_file("f.txt", b"one", "root");
+    let root = rev(&repo, "HEAD");
+    repo.commit_file("f.txt", b"two", "child");
+    write_record(&repo, &[&rev(&repo, "HEAD")]);
+
+    let text = stdout(&repo.ok(&["verify", &root]));
+    assert!(text.lines().any(|line| line == "ok: history verified"));
+    assert!(!text.contains("shallow"));
+    let full = repo.run(&["verify", "--full", &root]);
+    assert_eq!(full.status.code(), Some(65));
+    assert!(stderr(&full).contains("--unshallow"));
+}
+
+#[test]
 fn verify_full_fails_in_a_shallow_repository() {
     let (repo, _) = shallow_at_c3();
     let out = repo.run(&["verify", "--full", "HEAD"]);
