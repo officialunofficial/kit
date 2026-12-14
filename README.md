@@ -90,6 +90,17 @@ refuses a trust-roots file inside the repository unless you pass the path
 explicitly. See [`docs/CLI.md`](docs/CLI.md) for every command. If you come
 from Git, read [`docs/GUIDE-GIT-WORKFLOWS.md`](docs/GUIDE-GIT-WORKFLOWS.md).
 
+## Clone history
+
+`kit clone` fetches the full history by default. For a smaller download,
+`kit clone --depth N` fetches up to `N` generations from each branch tip
+on [supported remotes](docs/CLI.md#shallow-history). File and S3 remotes
+refuse a depth. kit never silently falls back to a full clone.
+
+A shallow clone skips tags and attestations. By default, kit checks commit
+signatures only within the fetched history. Run `kit fetch --unshallow`
+before `kit verify --full HEAD` to check the entire history of `HEAD`.
+
 ## Non-goals
 
 - **No import of older repository layouts.** kit reads only repositories in

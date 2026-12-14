@@ -25,15 +25,15 @@ us &mdash; notifications can drop.
 
 ## Supported versions
 
-Only the latest minor line receives security fixes.
+Only the latest released minor line receives security fixes. See the
+[latest release](https://github.com/officialunofficial/kit/releases/latest)
+and the [changelog](CHANGELOG.md) for the version and upgrade instructions.
 
-| Version | Supported                            |
-| ------- | ------------------------------------ |
-| 0.11.x  | Yes (current)                        |
-| < 0.11  | No                                   |
-
-Pre-1.0 releases may ship breaking format changes alongside security
-fixes. Read the CHANGELOG before upgrading.
+A new reader must keep reading released formats and preserve object IDs.
+An older binary can reject a repository after a newer writer enables a
+format it does not know. Check the [upgrade guidance](docs/INSTALL.md)
+before switching writers. Reinstalling an older binary does not undo a
+repository upgrade.
 
 ## Coordinated disclosure
 

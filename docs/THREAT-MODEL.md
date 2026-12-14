@@ -426,11 +426,12 @@ Security assumptions:
   target OS protector features; the `kit-keystore` library keeps default
   features empty for lean builds and tests.
 - `software-raw:<label>` is the explicit raw-file backend. It
-  keeps deterministic raw-key behavior for tests and is not the secure
-  default.
+  stores the secret in plaintext. Anyone who can read the file or a backup
+  of it can sign. File permissions alone cannot protect an offline copy.
 - Linux Secret Service and macOS Keychain store extractable 32-byte signing
-  secrets behind their
-  platform protection boundary. They do not claim hardware binding,
+  secrets behind their platform protection boundary. Protection of a disk
+  image or backup depends on the platform keeping the unlocking material
+  separate. Treat a restored, unlocked key store as a signing capability. They do not claim hardware binding,
   non-extractability, or user presence unless a future implementation changes
   the storage primitive and capability report together.
 - Linux Secret Service is a desktop/session backend and may fail when no D-Bus

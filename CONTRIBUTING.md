@@ -170,6 +170,94 @@ Every object id and every format version that a release wrote stays readable.
 - A change that cannot follow these rules needs the maintainers' agreement
   before it is written, and a "Breaking" line in the changelog.
 
+## Review a design from first principles
+
+Start with a task someone needs to finish. Ask why kit should support it.
+Then ask what would break if kit did less. A familiar command, an existing
+crate or a faster microbenchmark alone does not justify a design.
+
+### Map the scope
+
+Pin a revision and list its files with `git ls-tree -r --name-only HEAD`.
+Give each path one owner. Group paths only when they share a claim and a
+check. Record the paths, owner, claim, evidence and disposition. Start each
+group as unreviewed. Explain every exclusion, including generated files.
+A file count measures coverage only after someone checks the claims.
+
+Review independent areas in parallel. Follow operations across boundaries.
+For each handoff, ask who checks the input, which state can change and what
+the caller sees on failure.
+
+| Start with | Ask |
+|---|---|
+| Add, sign and verify | What identifies the bytes? Who signed them? Who trusts that signer and why? |
+| Publish a ref, interrupt a write and recover | Which state must survive? Which state can kit rebuild? |
+| Clone, fetch and push | Which guarantees change with the transport or incomplete history? |
+| Use the CLI, library and browser bindings | Which policy belongs to the caller? Can two paths share one rule? |
+| Install, update and reopen a repository | What must stay readable? How does an older reader handle new bytes? |
+
+### Challenge one choice at a time
+
+1. **Coordinator.** Name the user, the outcome and the minimum guarantee.
+   Trace a public claim to the specification, implementation and an
+   observable check. Mark missing links. Give both reviewers the same
+   question and let them answer independently.
+2. **Advocate.** Give the strongest reason to keep the design. Name a
+   concrete case that a simpler design would lose. State what evidence
+   would change your mind.
+3. **Contrarian.** Ask why the need exists and why kit must meet it here.
+   Try deletion, a narrower promise or reuse of an existing path. Count
+   the costs that move to callers, storage, recovery or future readers.
+   Name the strongest reason your alternative could fail.
+4. **Critic.** Challenge both answers. Find a case where their predictions
+   differ. Agree on the expected result and a decision threshold before
+   running the check. Record the revision, inputs, commands, actual result
+   and uncertainty. Distinguish a test you read from one you ran.
+5. **Coordinator.** Decide what the evidence supports. If a material
+   objection survives, swap the advocates and repeat with a new check.
+   After two rounds, give a maintainer the unresolved question, dissent,
+   missing evidence and next check. Never decide by vote.
+
+Protect verification, bounded resource use, durable writes and released
+readers throughout. Report suspected vulnerabilities privately under
+[the security policy](SECURITY.md). Keep sensitive details out of public
+review notes.
+
+For speed claims, compare the same output and guarantees on the same
+machine and workload. Include a small case and a case that stresses the
+claimed benefit. Repeat cold and warm runs. Report variation, peak memory
+and relevant I/O alongside time. Include setup and recovery costs.
+See [Performance](docs/PERFORMANCE.md).
+
+For format choices, compare a released reader and the candidate reader
+against old and new bytes. Preserve old IDs and accepted encodings. Check
+that unknown versions fail closed. Explain rollout order and what a user
+can still read after rollback. Follow [Formats stay readable](#formats-stay-readable).
+
+### Record and verify the decision
+
+Write a short answer that a new contributor can challenge.
+
+- **Need.** Who relies on this behavior? What must remain true?
+- **Choice.** Why here? What is the smallest alternative? Who pays the cost?
+- **Evidence.** What did each side predict? What happened? What remains unknown?
+- **Outcome.** Keep, simplify, remove, clarify or defer. Record dissent,
+  the owner and the evidence that would reopen the choice.
+- **Upgrade.** What can change independently? Which readers and callers must agree?
+
+Separate observed defects from hypotheses. Address risks to trust, data
+and readability first. Reuse existing evidence for duplicate reports.
+For each confirmed defect, record a reproducer, impact and acceptance
+check. After a change, have the critic rerun the check and verify the
+public explanation. Keep enduring rationale beside the relevant design
+in the [architecture guide](docs/ARCHITECTURE.md) or specification.
+
+Compare the closing tree with the pinned revision. Review changed paths
+and affected claims. Reconcile missing and duplicate assignments. Report
+reviewed, excluded and unresolved counts separately. A fresh reader should
+be able to reproduce a decision, explain its cost and describe a safe
+upgrade without help from its author.
+
 ## Writing
 
 Docs, comments, commits and issues use short, active sentences in the present

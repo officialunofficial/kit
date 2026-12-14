@@ -1418,9 +1418,8 @@ the per-section requirements above remain normative.
 - Golden vectors and verification-equivalence tests: **shipped** for
   deterministic software/software-raw signers; hardware/OS ECDSA
   verification-equivalence coverage does not yet cover every backend.
-- Threat model docs: `docs/THREAT-MODEL.md` does not yet document per-backend
-  malware, disk-extraction, backup-exfiltration, and side-channel assumptions
-  for every backend in §6.
+- [Keystore trust assumptions](../THREAT-MODEL.md#61-keystore-backends) cover
+  disk and backup exposure, same-user processes and side channels.
 
 ## 16. Design decisions and defaults
 
