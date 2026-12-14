@@ -1454,6 +1454,12 @@ mod tests {
     }
 
     #[test]
+    fn parallel_downloads_and_cancellation_require_opt_in() {
+        assert!(!RecordingTransport::default().supports_parallel_downloads());
+        assert!(MemorySink::new(64).cancellation().is_none());
+    }
+
+    #[test]
     fn a_transport_sends_full_manifests_unless_it_opts_in() {
         assert!(!RecordingTransport::default().accepts_manifest_deltas());
     }
