@@ -32,9 +32,44 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  mutants-diff:
-    name: cargo-mutants (changed lines)
+  plan:
     if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The merge-base diff below needs the full history.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Size the changed-line run
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Use the same scope as the mutation run. Size affects only fan-out.
+          added=$(git diff --numstat "${BASE_SHA}...${HEAD_SHA}" \
+            -- rust/crates/kit-core rust/crates/kit-attest rust/crates/kit-keystore \
+            | awk '{ total += $1 } END { print total + 0 }')
+          if (( added >= 100 )); then
+            echo 'shards=[0,1,2,3,4,5]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'shards=[0]' >> "$GITHUB_OUTPUT"
+          fi
+
+  mutants-diff:
+    needs: plan
+    name: cargo-mutants (changed lines, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -52,7 +87,7 @@ jobs:
           protoc: "false"
 
       - name: Install cargo-mutants
-        run: cargo install cargo-mutants --locked
+        run: cargo install cargo-mutants --version 27.1.0 --locked
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2
@@ -82,6 +117,7 @@ jobs:
         run: |
           # Tests include docs outside the Rust workspace. Keep this checkout.
           cargo mutants --in-place --in-diff "${RUNNER_TEMP}/mutants.diff" \
+            --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --sharding round-robin \
             -p kit-core -p kit-attest -p kit-keystore \
             --test-tool nextest \
             --timeout-multiplier 3 \
@@ -91,7 +127,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
-          name: mutants-diff-report
+          name: mutants-diff-report-${{ matrix.shard }}
           path: rust/mutants.out/**
           if-no-files-found: ignore
           retention-days: 14

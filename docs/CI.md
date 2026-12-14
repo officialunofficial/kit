@@ -86,7 +86,7 @@ The split follows guidance from Google and its partners:
 - `third-party-notices.yml` runs the license check when a dependency changes.
 - `proto.yml` runs the `buf` breaking check against the base branch and the generated-code check.
 - `semver.yml` needs the release tags in the git history. It runs `scripts/check-semver.sh`.
-- `mutants.yml` runs for hours. A pull request mutates only the changed lines, and a weekly run sweeps the security crates.
+- `mutants.yml` runs for hours. A pull request mutates only the changed lines. At 100 added lines in the security crates, six jobs divide the same mutations round-robin. A weekly run sweeps the security crates.
 - `fuzz.yml` builds all fuzz targets once each night with a floating nightly toolchain. Each target runs for up to 100 inputs or 60 seconds. A failed target does not skip the rest. It keeps crash artifacts on GitHub. The `fuzz-smoke` job of `gates.yml` covers the pinned nightly.
 - `formal.yml` needs Java, Node and Apalache, and its jobs run for hours.
 - `macos.yml` runs the macOS test leg by hand only. A maintainer starts it before a release. It never runs on a push or a pull request.

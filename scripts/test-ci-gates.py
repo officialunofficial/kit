@@ -39,6 +39,19 @@ def gate_jobs():
 
 
 class Gates(unittest.TestCase):
+    def test_mutation_shards_cover_the_full_range(self):
+        text = strip_comments((WORKFLOWS / "mutants.yml").read_text())
+        plan, jobs = text.split("  mutants-diff:", 1)
+        choices = re.findall(r"shards=\[([0-9,]+)\]", plan)
+        self.assertEqual(len(choices), 2)
+        for choice in choices:
+            indexes = [int(n) for n in choice.split(",")]
+            self.assertEqual(indexes, list(range(len(indexes))))
+        self.assertIn("shard: ${{ fromJSON(needs.plan.outputs.shards) }}", jobs)
+        self.assertIn('--shard "${{ matrix.shard }}/${{ strategy.job-total }}"', jobs)
+        self.assertIn("fail-fast: false", jobs)
+        self.assertIn("name: mutants-diff-report-${{ matrix.shard }}", jobs)
+
     def test_gc_mutants_require_an_actual_counterexample(self):
         script = ROOT / "formal/quint/gc/check.sh"
         with tempfile.TemporaryDirectory() as tmp:
