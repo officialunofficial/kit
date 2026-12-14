@@ -490,6 +490,25 @@ fn stalled(stall: Duration) -> String {
 }
 
 impl Executor for NativeHttp {
+    fn block_on_download<F: std::future::Future>(
+        &self,
+        future: F,
+        stop: &AtomicBool,
+    ) -> Option<F::Output> {
+        self.runtime.block_on(async {
+            // Poll the same request across timeouts. Dropping it stops a stalled body.
+            let mut request = std::pin::pin!(future);
+            while !stop.load(Ordering::Relaxed) {
+                if let Ok(result) =
+                    tokio::time::timeout(Duration::from_millis(10), request.as_mut()).await
+                {
+                    return Some(result);
+                }
+            }
+            None
+        })
+    }
+
     fn block_on<F: std::future::Future>(&self, future: F) -> F::Output {
         self.runtime.block_on(future)
     }
@@ -1735,6 +1754,17 @@ impl Clock for NativeClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_download_stops_without_another_network_event() {
+        let http = NativeHttp::new().unwrap();
+        let stop = AtomicBool::new(false);
+        let request = async {
+            stop.store(true, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        };
+        assert_eq!(http.block_on_download(request, &stop), None);
+    }
 
     #[test]
     fn only_listed_reads_are_resend_safe() {

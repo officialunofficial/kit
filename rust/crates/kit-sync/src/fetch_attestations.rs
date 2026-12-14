@@ -5,16 +5,23 @@ use crate::{
     lock::{LockWait, wait_for_lock, wait_for_worktree_lock},
 };
 use kit_core::{
+    durable::{Group, Parents},
     hash::Hash,
     layout::RepoLayout,
-    protocol::{PACK_BODY_LIMIT, PackKey},
+    protocol::{PACK_BODY_LIMIT, PackKey, PackSink, TransportError, TransportResult},
     refs::ATTESTMAP_REF,
     store::ObjectStore,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::Duration,
 };
 
 #[derive(Clone, Copy)]
@@ -101,7 +108,7 @@ pub(crate) fn run(
     }
 }
 
-type Failure = Box<dyn std::error::Error>;
+type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn process(
@@ -179,30 +186,71 @@ fn process(
     let mut deferred_compression = false;
     let mut pending_count: usize = record.pending.values().map(BTreeSet::len).sum();
     let mut visited = BTreeSet::new();
-    for key in packs.into_iter().rev() {
-        if !visited.insert(key) {
-            continue;
-        }
-        if record.ids.contains(&key) && !retry.contains(&key) {
-            continue;
-        }
+    packs.reverse();
+    packs.retain(|key| visited.insert(*key) && (!record.ids.contains(key) || retry.contains(key)));
+    drop(visited);
+    let dir = store.spool_dir();
+    let mut ready = VecDeque::new();
+    let parallel = source.parallel_download_source();
+    let mut serial = false;
+    for (index, &key) in packs.iter().enumerate() {
         if observer.cancelled() {
             persist(&path, &record)?;
             return Err("interrupted".into());
         }
         let rejected_before = report.attestations_rejected;
-        let result = process_pack(
-            store,
-            layout,
-            source,
-            observer,
-            lock_wait,
-            remote,
-            key,
-            max,
-            &mut budget,
-            report,
-        );
+        if ready.is_empty()
+            && !serial
+            && let Some(shared) = parallel
+        {
+            // Keep one decoder and one allowance. Avoid reading ahead near exhaustion.
+            let width = (budget.remaining() / kit_attest::pack::MAX_PACK_DECODED_BYTES)
+                .min(PARALLEL_READS) as usize;
+            let count = width.min(packs.len() - index);
+            if count > 1 {
+                ready = download_batch(&dir, shared, &packs[index..index + count], max, observer);
+            }
+        }
+        if !serial && matches!(ready.front(), Some(None)) {
+            // Release later files before a full-size read, but keep errors
+            // in order. A failed write must never trigger another attempt.
+            for item in &mut ready {
+                if matches!(item, Some(Ok(_))) {
+                    *item = None;
+                }
+            }
+            serial = true;
+        }
+        let mut result = ready.pop_front().flatten();
+        if serial
+            && result.is_none()
+            && let Some(shared) = parallel
+            && !observer.cancelled()
+        {
+            result = download_batch(&dir, shared, std::slice::from_ref(&key), max, observer)
+                .pop_front()
+                .flatten();
+        }
+        if observer.cancelled() {
+            persist(&path, &record)?;
+            return Err("interrupted".into());
+        }
+        let result = result
+            .unwrap_or_else(|| download(&dir, source, key, max))
+            .and_then(|pack| {
+                process_pack(
+                    store,
+                    layout,
+                    &pack,
+                    observer,
+                    lock_wait,
+                    remote,
+                    key,
+                    max,
+                    &mut budget,
+                    report,
+                )
+            });
         match result {
             Ok(missing) => {
                 let others = pending_count - record.pending.get(&key).map_or(0, BTreeSet::len);
@@ -358,21 +406,119 @@ impl Read for Reader<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn process_pack(
-    store: &ObjectStore,
-    layout: &RepoLayout,
-    source: &dyn RemoteSource,
-    observer: &dyn Observer<SyncEvent>,
-    lock_wait: &LockWait,
-    remote: &str,
-    key: Hash,
+type Download = Result<kit_core::pack::VerifiedPack, Failure>;
+
+const PARALLEL_READS: u64 = 4;
+
+// None means the local batch limit requires a serial read. Never translate a
+// server error, a bad length or a failed write into permission to try again.
+struct BatchSink<'a> {
+    spool: &'a mut kit_core::pack::PackSpool,
+    stop: Arc<AtomicBool>,
     max: u64,
-    budget: &mut kit_attest::pack::DecodeBudget,
-    report: &mut FetchReport,
-) -> Result<BTreeSet<Hash>, Failure> {
-    let mut spool = kit_core::pack::PackSpool::create(&store.spool_dir(), max)?;
+    limit: u64,
+    deferred: bool,
+}
+
+impl PackSink for BatchSink<'_> {
+    fn cancellation(&self) -> Option<Arc<AtomicBool>> {
+        Some(self.stop.clone())
+    }
+
+    fn begin(&mut self, len: Option<u64>) -> TransportResult<()> {
+        if self.failed().is_some() {
+            return Err(TransportError::ProtocolError);
+        }
+        if self.limit < self.max && len.is_none_or(|n| n > self.limit && n <= self.max) {
+            self.deferred = true;
+            return Err(TransportError::ProtocolError);
+        }
+        PackSink::begin(self.spool, len)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> TransportResult<()> {
+        if self.failed().is_some() {
+            return Err(TransportError::ProtocolError);
+        }
+        PackSink::write(self.spool, bytes)
+    }
+
+    fn failed(&self) -> Option<io::ErrorKind> {
+        self.spool.failed().or_else(|| {
+            (self.deferred || self.stop.load(Ordering::Relaxed))
+                .then_some(io::ErrorKind::Interrupted)
+        })
+    }
+}
+
+fn download_batch(
+    dir: &Path,
+    source: &(dyn RemoteSource + Sync),
+    keys: &[Hash],
+    max: u64,
+    observer: &dyn Observer<SyncEvent>,
+) -> VecDeque<Option<Download>> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let limit = max.min(PACK_BODY_LIMIT / keys.len() as u64);
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        // Observers need not be thread-safe. Keep polling on the calling
+        // thread until the last worker drops its sender.
+        let (done, waiting) = mpsc::channel::<()>();
+        for &key in keys {
+            let done = done.clone();
+            let stop = stop.clone();
+            let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, move || {
+                let _done = done;
+                let mut spool = match kit_core::pack::PackSpool::create(dir, limit) {
+                    Ok(spool) => spool,
+                    Err(error) => return Some(Err(error.into())),
+                };
+                let mut sink = BatchSink {
+                    spool: &mut spool,
+                    stop,
+                    limit,
+                    max,
+                    deferred: false,
+                };
+                let result =
+                    source.download_pack(&PackKey::from_hash(key), ATTESTMAP_REF, &mut sink);
+                if sink.deferred {
+                    return None;
+                }
+                Some(finish(spool, key, result))
+            }) else {
+                break;
+            };
+            workers.push(worker);
+        }
+        drop(done);
+        while let Err(mpsc::RecvTimeoutError::Timeout) =
+            waiting.recv_timeout(Duration::from_millis(10))
+        {
+            if observer.cancelled() {
+                stop.store(true, Ordering::Relaxed);
+                break;
+            }
+        }
+        workers
+            .into_iter()
+            .map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+fn download(dir: &Path, source: &dyn RemoteSource, key: Hash, max: u64) -> Download {
+    let mut spool = kit_core::pack::PackSpool::create(dir, max)?;
     let downloaded = source.download_pack(&PackKey::from_hash(key), ATTESTMAP_REF, &mut spool);
+    finish(spool, key, downloaded)
+}
+
+fn finish(
+    spool: kit_core::pack::PackSpool,
+    key: Hash,
+    downloaded: Result<(), crate::SourceError>,
+) -> Download {
     if let Some(kind) = spool.failed() {
         return Err(std::io::Error::from(kind).into());
     }
@@ -387,10 +533,7 @@ fn process_pack(
             other => other.into(),
         }
     })?;
-    if let Some(kind) = spool.failed() {
-        return Err(std::io::Error::from(kind).into());
-    }
-    let pack = spool
+    spool
         .finish(&PackKey::from_hash(key))
         .map_err(|error| -> Failure {
             match error {
@@ -400,14 +543,28 @@ fn process_pack(
                 }
                 other => kit_attest::pack::PackError::from(other).into(),
             }
-        })?;
-    let mut staged = tempfile::tempfile_in(store.spool_dir())?;
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process_pack(
+    store: &ObjectStore,
+    layout: &RepoLayout,
+    pack: &kit_core::pack::VerifiedPack,
+    observer: &dyn Observer<SyncEvent>,
+    lock_wait: &LockWait,
+    remote: &str,
+    key: Hash,
+    max: u64,
+    budget: &mut kit_attest::pack::DecodeBudget,
+    report: &mut FetchReport,
+) -> Result<BTreeSet<Hash>, Failure> {
+    // Keep small batches in memory until the full pack digest passes.
+    // Larger batches spill to the same private spool directory.
+    let mut staged = tempfile::spooled_tempfile_in(64 * 1024, store.spool_dir());
     let mut staging_error = None;
     kit_attest::pack::read(
-        &mut Reader {
-            pack: &pack,
-            offset: 0,
-        },
+        &mut io::BufReader::new(Reader { pack, offset: 0 }),
         pack.len(),
         max,
         key,
@@ -444,7 +601,10 @@ struct StagedEnvelope {
     bytes: Vec<u8>,
 }
 
-fn read_staged(staged: &mut std::fs::File, total: u64) -> Result<Option<StagedEnvelope>, Failure> {
+fn read_staged(
+    staged: &mut tempfile::SpooledTempFile,
+    total: u64,
+) -> Result<Option<StagedEnvelope>, Failure> {
     if staged.stream_position()? == total {
         return Ok(None);
     }
@@ -526,7 +686,7 @@ impl SavedUsage {
 }
 
 fn save_staged(
-    staged: &mut std::fs::File,
+    staged: &mut tempfile::SpooledTempFile,
     store: &ObjectStore,
     layout: &RepoLayout,
     observer: &dyn Observer<SyncEvent>,
@@ -534,7 +694,7 @@ fn save_staged(
     remote: &str,
     report: &mut FetchReport,
 ) -> Result<BTreeSet<Hash>, Failure> {
-    let total = staged.metadata()?.len();
+    let total = staged.stream_position()?;
     if total == 0 {
         return Ok(BTreeSet::new());
     }
@@ -635,46 +795,68 @@ fn save_staged(
 }
 
 fn save_prepared(
-    staged: &mut std::fs::File,
+    staged: &mut tempfile::SpooledTempFile,
     total: u64,
     layout: &RepoLayout,
     observer: &dyn Observer<SyncEvent>,
     mut prepared: BTreeSet<Hash>,
     report: &mut FetchReport,
 ) -> Result<(), Failure> {
+    // The pack is verified and its provenance is durable. Envelopes
+    // are independent, so their renames can share a device flush.
+    const BATCH: usize = 64;
     staged.seek(SeekFrom::Start(0))?;
-    while let Some(entry) = read_staged(staged, total)? {
-        if observer.cancelled() {
-            return Err("interrupted".into());
+    while !prepared.is_empty() {
+        let mut group = Group::new();
+        let mut files = Vec::with_capacity(BATCH);
+        while files.len() < BATCH && !prepared.is_empty() {
+            if observer.cancelled() {
+                return Err("interrupted".into());
+            }
+            let entry = read_staged(staged, total)?.ok_or("missing staged envelope")?;
+            if prepared.remove(&entry.id) {
+                if kit_attest::envelope::attestation_id(&entry.bytes) != entry.id {
+                    return Err("staged attestation changed".into());
+                }
+                let dest = kit_attest::store::envelope_path(layout, &entry.subject, &entry.id);
+                files.push(group.stage(&dest, &entry.bytes, Parents::Create)?);
+            }
         }
-        if prepared.remove(&entry.id) {
-            kit_attest::store::save(layout, &entry.subject, &entry.bytes)?;
-            report.attestations_stored += 1;
+        let flushed = group.flush()?;
+        let mut stored = 0;
+        for file in files {
+            if group.publish_new_sibling(file, &flushed)? {
+                stored += 1;
+            }
         }
+        group.note_dir(&layout.attestations_dir())?;
+        group.finish()?;
+        report.attestations_stored += stored;
     }
     Ok(())
 }
 
 fn persist_provenance(layout: &RepoLayout, prepared: &BTreeSet<Hash>) -> io::Result<()> {
+    let mut group = Group::new();
     for id in prepared {
         let marker = attestation_records::fetched_path(layout, id);
-        let file = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&marker)
-        {
-            Ok(file) => file,
+        match std::fs::File::create_new(&marker) {
+            Ok(_) => (),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                std::fs::OpenOptions::new().write(true).open(&marker)?
+                if !marker.symlink_metadata()?.is_file() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid provenance marker",
+                    ));
+                }
             }
             Err(error) => return Err(error),
-        };
-        file.sync_all()?;
+        }
+        group.note_file(&marker)?;
     }
-    // Every marker and its ancestor directory is durable before any envelope
-    // becomes visible. Directory syncs are shared by this pack's markers.
-    kit_core::durable::flush_dir(&layout.attestations_dir().join(".fetched"))?;
-    kit_core::durable::flush_dir(&layout.attestations_dir())?;
-    kit_core::durable::flush_dir(layout.common_dir())?;
-    Ok(())
+    // Finish the markers and their directories before publishing any envelope.
+    group.note_dir(&layout.attestations_dir().join(".fetched"))?;
+    group.note_dir(&layout.attestations_dir())?;
+    group.note_dir(layout.common_dir())?;
+    group.finish()
 }

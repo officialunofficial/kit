@@ -355,8 +355,7 @@ fn validate_http_scheme(url: &Url) -> TransportResult<()> {
     }
 }
 
-/// Short, deterministic retry ladder for tests: 5 attempts, 1ms apart,
-/// capped at 1ms.
+/// Allow five retries one millisecond apart in tests.
 fn test_backoff() -> BackoffIterator {
     BackoffIterator::with(Duration::from_millis(1), Duration::from_millis(1), 5)
 }
@@ -1050,6 +1049,10 @@ impl PackSink for BlobSink {
 }
 
 impl Transport for ConnectTransport {
+    fn supports_parallel_downloads(&self) -> bool {
+        cfg!(not(target_arch = "wasm32")) && self.admission_policy.is_none()
+    }
+
     fn supports_attestations(&self) -> bool {
         matches!(self.server_info(), ServerInfoView::V2(info) if info.supports_attestations == Some(true))
     }

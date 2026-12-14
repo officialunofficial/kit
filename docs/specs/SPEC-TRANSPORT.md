@@ -309,6 +309,21 @@ file and verify its key and trailer before streaming the entries, or spool
 provisional entries to disk until verification; do not stage a whole pack's
 decoded envelopes in memory.
 
+After verifying the index, native Connect clients without an admission
+helper may download up to four independent attestation packs at once.
+The client divides the 4 GiB wire spool allowance equally among the
+downloads. Each temporary file also respects `max_pack_bytes`. If a
+declared length exceeds its share but fits the wire limit, the client
+releases later spools and retries from that pack in serial order.
+It keeps any later errors. This preserves support for large packs.
+The allowance covers downloaded files only. Decoded entries can spill
+to a separate file under the existing decode limits.
+
+The client polls for cancellation while requests are pending. It stops
+active reads and joins the workers before returning. One decoder processes
+packs in order with one fetch budget. A failed read or cancellation
+leaves later results unpublished.
+
 Readers MUST enforce a 64 MiB total decoded-byte budget per pack and a
 512 MiB total per attestation fetch. Applications MAY lower these budgets.
 The effective per-pack decoded cap MUST NOT exceed the fetch's starting
@@ -385,7 +400,15 @@ locator. Other predicates do not take this locator check.
 Split packs at `max_pack_bytes`, upload them,
 and append a node using `Missing` or `Match(old)` CAS. On conflict, re-read
 and retry within the existing budget without re-uploading the pack.
-Re-baseline past depth 64. Above 4,096 listed packs, the next writer with
+A writer MAY publish a KPKL v1 node without a predecessor on any append
+if it preserves every prior pack id in order, including duplicates, before
+the new ids. This needs only update permission. Kit does this when the
+node size bound fits both 4 KiB and the remote pack limit. A cold reader
+then downloads one index. A returning reader checks that index and
+reuses its processed pack ids. Larger lists keep linked nodes to limit
+metadata on incremental fetches. Re-baseline past depth 64.
+
+Above 4,096 listed packs, the next writer with
 force permission automatically compacts the listed envelopes into bounded
 packs and publishes one baseline node with no predecessor by CAS against
 the head whose envelopes it read. Include pending local envelopes in that
@@ -1039,8 +1062,9 @@ and every write is one plain unconditional `PUT` (§6.7).
   body other than the 65-byte ref wire is rejected after it.
 - `REF_LIST_BODY_LIMIT = 16 MiB` for the `ListObjectsV2` XML
   response.
-- These limits bound a success's body. An error answer's body is never
-  read: the status alone gives the error. A store's error document can be
+- These limits bound a success's body. A download discards the error body
+  and uses the status alone. A pack upload can read a bounded error code
+  as described in §6.7. A store's error document can be
   longer than the success it stands for (a missing ref's `NoSuchKey`
   document names the key, the request and the host), and a limit must not
   turn a `404` into `PayloadTooLarge`.
@@ -1052,7 +1076,10 @@ and every write is one plain unconditional `PUT` (§6.7).
 
 ### 6.5 Retry
 
-Same ladder as §7. 5xx and 429 retry; 4xx including 412 does not.
+S3 uses the delays in §7. It retries connection failures, HTTP 408, 429
+and 5xx. A pack upload also retries a 4xx response that names
+`RequestTimeout`, `RequestTimeoutException`, `InternalError` or `SlowDown`.
+A conditional ref write that returns 409 or 412 fails immediately.
 
 ### 6.6 Verifiable sparse-checkout fetch 
 
@@ -1093,9 +1120,17 @@ body streams from the pack's body read again from offset 0. Every attempt
 of the §6.5 ladder reads the body again from offset 0 and sends the same
 bytes under the same payload hash. The store checks the bytes it receives
 against that hash, so a body that changed between the hash pass and the
-send is refused (`400`), and nothing is stored. A body that cannot be read,
-or ends before its length, during either pass is a local failure:
-`upload_pack` returns `ProtocolError`, which is not retried, and a `PUT`
+send is refused (`400`), and nothing is stored.
+
+For a pack `PUT` that returns 4xx other than 408 or 429, the client
+reports `RemoteError` with the status and the S3 code. It checks
+`x-amz-error-code` first. If the header has no valid code, it buffers
+at most 4 KiB of XML to find `Code`. It accepts 1 to 128 ASCII letters,
+digits or underscores. Otherwise it reports an unknown code. A payload
+hash mismatch ends the upload without retry.
+
+If either pass fails to read the body or encounters an early end,
+`upload_pack` returns `ProtocolError` without retrying. Any `PUT`
 in progress ends unfinished. The reference client reads the body in
 256 KiB chunks and keeps at most two queued ahead of the request.
 
@@ -1161,19 +1196,15 @@ store once held.
 
 ## 7. Retry / idempotency
 
-All transports MUST retry the following errors with exponential
-backoff: `ConnectionFailed`, `ServerError{status >= 500}`, and
-`ServerError{status == 429}`. The default ladder is `1s, 2s, 4s,
-8s, 16s` (5 attempts), with subsequent delays doubling and capped
-at 300 s. An `AdmissionRequired` error (HTTP 402; see
-[SPEC-TRANSPORT-CONNECT §5.1](SPEC-TRANSPORT-CONNECT.md#51-admission-challenges))
-is not a `ServerError` for this rule and is never retried by the
-ladder. The ladder is exposed via
-[`BackoffIterator`](../../rust/crates/kit-core/src/protocol.rs), the
-classifier as [`is_retryable`], and the retry loop itself as
-[`retrying`](../../rust/crates/kit-core/src/protocol.rs) &mdash; a single
-transport-agnostic driver every transport's client wraps, so the
-ladder/classification policy is defined once instead of per crate.
+All transports MUST use exponential backoff for `ConnectionFailed`,
+`ServerError{status >= 500}` and `ServerError{status == 429}`.
+After the initial call the default ladder permits five retries,
+with delays of 1, 2, 4, 8 and 16 seconds. An `AdmissionRequired` error
+([HTTP 402](SPEC-TRANSPORT-CONNECT.md#51-admission-challenges)) stops the
+ladder. [The shared protocol](../../rust/crates/kit-core/src/protocol.rs)
+defines `BackoffIterator`, `is_retryable` and the `retrying` loop.
+S3 uses the same iterator and classifier in a loop that also handles
+the upload and timeout rules in §6.5.
 Request-oriented transports (Connect, S3) satisfy this by re-issuing a
 fresh request per attempt; connection-oriented transports (SSH)
 MUST reconnect before re-attempting once a prior attempt has left the
@@ -1557,11 +1588,12 @@ in §7.1.
 ### Pack-chain fetch
 
 Fetch MUST authenticate each requested pack and pack-list node before decoding
-or applying it. The CLI downloads the missing packs of a chain one at a time
-in chain order. It spools each pack into an unnamed file in `.kit/tmp/`,
+or applying it. The CLI downloads missing object packs one at a time in
+chain order. Attestation downloads follow §1.5.
+The CLI spools each pack into an unnamed file in `.kit/tmp/`,
 checking its length, its digest and its trailer as the bytes arrive. Only a
-pack that passes all three is read. Close its spool before downloading
-the next pack. A partial spool is never read. On Unix a killed fetch
+pack that passes all three is read. Close each object pack spool before downloading
+the next object pack. A partial spool is never read. On Unix a killed fetch
 leaves nothing in `.kit/tmp/`. On Windows a power loss can leave a
 spool there until the next fetch, push or gc removes it (§1.1).
 Downloads and apply hold no worktree lock. The CLI limits chain packs

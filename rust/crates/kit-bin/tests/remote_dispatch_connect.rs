@@ -2545,3 +2545,144 @@ fn check_attestation_push(advertised: bool) {
     let _ = shutdown.send(());
     handle.join().unwrap();
 }
+
+// Use the writer under test for the last publication on a linked log.
+// An older writer appends again after the cold fetch.
+fn publish_last_pack(backend: &MemoryTransport, tip: Hash, entries: &[Vec<u8>]) {
+    let source = kit_sync::TransportSource::new(backend);
+    let dir = tempfile::tempdir().unwrap();
+    let remote = kit_sync::CloneRemote {
+        name: "origin".into(),
+        url: "kit+memory://publisher".into(),
+        kind: "memory".into(),
+    };
+    let mut options = kit_sync::SyncOptions::default().with_checkout(false);
+    options.attestations = false;
+    kit_sync::clone(
+        dir.path(),
+        &source,
+        &remote,
+        &options,
+        &kit_sync::NoopObserver,
+    )
+    .unwrap();
+    let layout = RepoLayout::single(dir.path());
+    for bytes in entries {
+        kit_attest::store::save(&layout, &tip, bytes).unwrap();
+    }
+    let mut push = kit_sync::PushOptions::default();
+    push.attestations = true;
+    push.remote_name = "origin";
+    push.target = kit_sync::PushTarget::Branch {
+        local: "main".into(),
+        remote: "main".into(),
+        lease: kit_sync::PushLease::FastForward,
+    };
+    let report = kit_sync::push(dir.path(), &source, &push).unwrap();
+    assert_eq!(report.attestations_pushed, entries.len());
+}
+
+#[test]
+#[ignore = "manual Connect fetch timing on an idle machine"]
+fn populated_attestation_fetch_cost() {
+    for (packs, batch) in [(0, 0), (1, 128), (16, 8)] {
+        let backend = Arc::new(MemoryTransport::new());
+        let (tip, _) = attestation_fetch::code(&*backend);
+        let append = |start, count, publish| {
+            let entries: Vec<_> = (start..start + count)
+                .map(|n| {
+                    attestation_fetch::git_locator_envelope(
+                        tip,
+                        "git-bridge",
+                        &format!("https://example.org/repo/{n}"),
+                    )
+                })
+                .collect();
+            if publish {
+                return publish_last_pack(&backend, tip, &entries);
+            }
+            let refs: Vec<_> = entries.iter().map(Vec::as_slice).collect();
+            attestation_fetch::append(&*backend, &kit_attest::pack::build(&refs, 1 << 20).unwrap());
+        };
+        let empty = kit_core::transfer::encode_packlist(None, &[]).unwrap();
+        let head = kit_core::hash::hash(&empty);
+        backend
+            .upload_blob(&empty, &PackKey::new(head), None)
+            .unwrap();
+        backend
+            .update_ref(refs::ATTESTMAP_REF, RefWriteCondition::Missing, &head)
+            .unwrap();
+        for i in 0..packs {
+            append(i * batch, batch, i + 1 == packs);
+        }
+        let (port, shutdown, handle, calls) = spawn_server_options(
+            Arc::clone(&backend),
+            Vec::new(),
+            false,
+            false,
+            true,
+            None,
+            None,
+        );
+        let url = format!("kit+http://127.0.0.1:{port}/myproj");
+        let tx = signed_transport(&url);
+        let source = kit_sync::TransportSource::new(&*tx);
+        let dir = tempfile::tempdir().unwrap();
+        let layout = kit_sync::init_clone_dir(
+            dir.path(),
+            &kit_sync::CloneRemote {
+                name: "origin".into(),
+                url: url.clone(),
+                kind: "http".into(),
+            },
+        )
+        .unwrap();
+        let run = |case: &str, expected, expected_downloads: usize| {
+            let mut options = kit_sync::SyncOptions::default();
+            options.remote_url.clone_from(&url);
+            options.refetch_attestations = case == "refetch";
+            calls.lock().unwrap().clear();
+            let start = std::time::Instant::now();
+            let report = kit_sync::fetch(
+                dir.path(),
+                &source,
+                "origin",
+                &options,
+                &kit_sync::NoopObserver,
+            )
+            .unwrap();
+            let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(report.attestations_stored, expected);
+            assert_eq!(report.attestations_dropped, 0);
+            assert_eq!(report.attestations_rejected, 0);
+            assert!(report.attestation_warnings.is_empty());
+            assert_eq!(
+                refs::read_remote_ref(&layout, "origin", "main").unwrap(),
+                Some(tip)
+            );
+            let log = calls.lock().unwrap();
+            let downloads = log
+                .iter()
+                .filter(|call| call.procedure == "DownloadPack")
+                .count();
+            assert_eq!(downloads, expected_downloads);
+            eprintln!(
+                "packs={packs} case={case} ms={elapsed:.4} requests={} downloads={downloads}",
+                log.len()
+            );
+        };
+        // One attestation index, plus the code index and pack on a cold fetch.
+        run("cold", packs * batch, packs + 3);
+        run("repeat", 0, 0);
+        run("refetch", 0, packs + 1);
+        append(packs * batch, 1, false);
+        run("append", 1, 2);
+        assert_eq!(
+            kit_attest::store::list(&layout, &tip).unwrap().len(),
+            packs * batch + 1
+        );
+        drop(tx);
+        shutdown.send(()).unwrap();
+        handle.join().unwrap();
+    }
+}

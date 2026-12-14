@@ -1,10 +1,6 @@
-//! Cross-transport types: error taxonomy, the [`Transport`] trait, the
-//! [`PackKey`] digest wrapper, and the retry/backoff helpers used by
-//! every transport implementation (memory, file, HTTP, S3, SSH, enc).
-//! [`retrying`] is the single shared driver of the SPEC-TRANSPORT §7
-//! ladder — every transport's `retrying`/`with_retry` method is a thin
-//! wrapper around it, so the backoff/classification policy lives in
-//! exactly one place instead of being reimplemented per crate.
+//! The [`Transport`] trait, [`PackKey`], errors and retry policy.
+//! SSH and Connect call [`retrying`]. S3 uses [`BackoffIterator`] and
+//! [`is_retryable`] directly to handle upload errors and stalled requests.
 //!
 //! The SSH wire format is defined in `kit-rpc`'s `ssh.proto` and
 //! lives in `kit_rpc::kit::rpc::v1::ssh`; transport-ssh consumes
@@ -376,9 +372,7 @@ pub fn is_retryable(err: &TransportError) -> bool {
     }
 }
 
-/// Max attempts for the default backoff ladder.
-///
-/// SPEC-TRANSPORT §7: `attempt = 1; while attempt ≤ 5`.
+/// Maximum retries after the initial call (SPEC-TRANSPORT §7).
 pub const BACKOFF_MAX_ATTEMPTS: u32 = 5;
 
 /// Initial sleep between attempts.
@@ -408,7 +402,7 @@ pub fn max_pack_bytes(advertised: Option<u64>) -> u64 {
 
 /// Exponential-backoff iterator used by all transports.
 ///
-/// Yields `[1s, 2s, 4s, 8s, 16s]` (5 attempts) for the default ladder,
+/// Yields `[1s, 2s, 4s, 8s, 16s]` (five retries) for the default ladder,
 /// doubling each step and capping at 300s. This is the ladder mandated
 /// by SPEC-TRANSPORT §7 for `ConnectionFailed`, 5xx, and HTTP 429.
 ///
@@ -422,7 +416,7 @@ pub struct BackoffIterator {
 }
 
 impl BackoffIterator {
-    /// Default ladder: 5 attempts, starting at 1s, doubling, capped at 300s.
+    /// Retry up to five times, doubling the delay from one second.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -432,7 +426,7 @@ impl BackoffIterator {
         }
     }
 
-    /// Custom ladder for tests.
+    /// Custom ladder for tests. `attempts` counts delays after the initial call.
     #[must_use]
     pub const fn with(initial: Duration, cap: Duration, attempts: u32) -> Self {
         Self {
@@ -468,9 +462,7 @@ impl Iterator for BackoffIterator {
     }
 }
 
-/// Transport-agnostic retry driver shared by every [`Transport`]
-/// implementation, so the SPEC-TRANSPORT §7 ladder lives in exactly one
-/// place instead of being reimplemented per crate.
+/// Run once, then retry once per delay in the ladder (SPEC-TRANSPORT §7).
 ///
 /// `op` is re-invoked from scratch on every attempt — it MUST perform a
 /// fresh, self-contained unit of work each call (a new HTTP request on
@@ -594,6 +586,11 @@ pub fn saturating_usize(n: u64) -> usize {
 /// keeps the bytes and checks them: a sink takes a body, and nothing it
 /// takes is trusted until the consumer verifies it.
 pub trait PackSink: Send {
+    /// Optional stop flag for transports that can interrupt a pending read.
+    fn cancellation(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        None
+    }
+
     /// Start a body, or start over after a failed attempt: bytes taken
     /// earlier are discarded. `declared` is the length the sender
     /// announced, if any.
@@ -874,6 +871,11 @@ pub trait WindowSink {
 }
 
 pub trait Transport: Send + Sync {
+    /// Whether independent pack reads may overlap without interactive admission.
+    fn supports_parallel_downloads(&self) -> bool {
+        false
+    }
+
     /// Whether the remote supports the attestation log. Unknown sources refuse.
     fn supports_attestations(&self) -> bool {
         false
@@ -1769,12 +1771,12 @@ mod tests {
                 CALLS.fetch_add(1, Ordering::SeqCst);
                 Err(TransportError::ConnectionFailed)
             },
-            test_backoff,
+            BackoffIterator::new,
             no_sleep,
         );
 
         assert!(matches!(result, Err(TransportError::ConnectionFailed)));
-        // 5-attempt ladder => 1 initial + 5 retries = 6 total calls.
+        // Five delays allow six calls including the first.
         assert_eq!(CALLS.load(Ordering::SeqCst), 6);
     }
 
