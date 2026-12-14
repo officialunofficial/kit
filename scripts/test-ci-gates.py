@@ -39,6 +39,23 @@ def gate_jobs():
 
 
 class Gates(unittest.TestCase):
+    def test_gc_mutants_require_an_actual_counterexample(self):
+        script = ROOT / "formal/quint/gc/check.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp) / "quint"
+            stub.write_text("""#!/bin/sh
+case "$*" in
+  *--main=relyOnRetired*|*--main=skipFlush*|*--main=graceByCover*)
+    echo "$VERDICT"
+    exit 1 ;;
+esac
+""")
+            stub.chmod(0o755)
+            for verdict, expected in [("parse error", 1), ("[violation] Found an issue", 0)]:
+                env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], VERDICT=verdict)
+                result = subprocess.run(["bash", str(script)], env=env, capture_output=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+
     def test_toolchain_version_is_one_value(self):
         channel = re.search(r'channel = "([^"]+)"', (ROOT / "rust/rust-toolchain.toml").read_text()).group(1)
         self.assertIn(f'msrv = "{channel}"', (ROOT / "clippy.toml").read_text())

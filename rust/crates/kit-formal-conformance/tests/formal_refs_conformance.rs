@@ -608,6 +608,8 @@ fn refs_traces_replay_against_the_implementation() {
     // Non-vacuity of the fixture set: together the traces must reach every
     // op kind's commit and each CAS outcome in each lock domain.
     let required = [
+        "amend/match/ok",
+        "amend/any/ok",
         "commit/match/ok",
         "commit/match/conflict",
         "updateRef/missing/ok",
@@ -618,6 +620,7 @@ fn refs_traces_replay_against_the_implementation() {
         "file/match/ok",
         "file/match/conflict",
         "file/missing/conflict",
+        "mem/any/ok",
         "mem/match/ok",
         "mem/match/conflict",
         "mem/missing/conflict",

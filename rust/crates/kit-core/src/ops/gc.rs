@@ -2549,6 +2549,27 @@ mod sweep_interleaving_tests {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn an_unreachable_object_expires_at_the_grace_boundary() {
+        let td = tempfile::tempdir().unwrap();
+        let layout = RepoLayout::single(td.path());
+        let store = ObjectStore::init(&layout).unwrap();
+        crate::refs::init(&layout).unwrap();
+        let h = store.write(b"orphan").unwrap();
+        let path = store.path_for(&h);
+        let stamp = fs::metadata(&path)
+            .unwrap()
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        for age in [9, 10] {
+            run_gc(&store, &layout, stamp + age, 10, false, &mut |_, _, _| {}).unwrap();
+            assert_eq!(path.exists(), age < 10);
+        }
+    }
+
+    #[test]
     fn refresh_between_candidate_check_and_unlink_is_kept() {
         let td = tempfile::tempdir().unwrap();
         let layout = RepoLayout::single(td.path());
