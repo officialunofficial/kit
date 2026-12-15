@@ -62,6 +62,27 @@ pub(super) fn write_key_file(
 }
 
 #[cfg(unix)]
+fn link_error(
+    error: &std::io::Error,
+    path: &Path,
+    label: &str,
+    algorithm: Algorithm,
+) -> KeyFileWriteError {
+    if error.kind() != std::io::ErrorKind::AlreadyExists {
+        return KeyFileWriteError::before_record_install(Error::Io(format!(
+            "link {}: {error}",
+            path.display()
+        )));
+    }
+    match KeyLabel::new(label) {
+        Ok(label) => {
+            KeyFileWriteError::before_record_install(Error::KeyAlreadyExists { label, algorithm })
+        }
+        Err(error) => KeyFileWriteError::before_record_install(error),
+    }
+}
+
+#[cfg(unix)]
 fn write_key_file_unix(
     root: &Path,
     path: &Path,
@@ -138,19 +159,7 @@ fn write_key_file_unix(
         }
     } else if let Err(error) = std::fs::hard_link(&tmp_path, path) {
         let _ = std::fs::remove_file(&tmp_path);
-        return if error.kind() == std::io::ErrorKind::AlreadyExists {
-            Err(KeyFileWriteError::before_record_install(
-                Error::KeyAlreadyExists {
-                    label: KeyLabel::new(label)
-                        .map_err(KeyFileWriteError::before_record_install)?,
-                    algorithm,
-                },
-            ))
-        } else {
-            Err(KeyFileWriteError::before_record_install(Error::Io(
-                format!("link {}: {error}", path.display()),
-            )))
-        };
+        return Err(link_error(&error, path, label, algorithm));
     } else if let Err(error) = std::fs::remove_file(&tmp_path) {
         return Err(KeyFileWriteError::after_record_install(Error::Io(format!(
             "unlink tmp {}: {error}",
@@ -542,5 +551,33 @@ mod destination_error_tests {
         .unwrap_err();
         assert!(matches!(error.error, Error::Io(message) if message.starts_with("lstat ")));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod link_error_tests {
+    use super::*;
+    use std::io::{Error as IoError, ErrorKind};
+
+    #[test]
+    fn link_collision_reports_existing_key() {
+        let error = link_error(
+            &IoError::from(ErrorKind::AlreadyExists),
+            Path::new("key"),
+            "key",
+            Algorithm::Ed25519,
+        );
+        assert!(matches!(error.error, Error::KeyAlreadyExists { .. }));
+    }
+
+    #[test]
+    fn other_link_failure_reports_io_error() {
+        let error = link_error(
+            &IoError::from(ErrorKind::PermissionDenied),
+            Path::new("key"),
+            "key",
+            Algorithm::Ed25519,
+        );
+        assert!(matches!(error.error, Error::Io(message) if message.starts_with("link key: ")));
     }
 }

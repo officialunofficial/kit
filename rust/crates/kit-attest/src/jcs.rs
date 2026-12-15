@@ -177,9 +177,6 @@ fn write_jcs_f64(out: &mut String, value: f64) -> Result<(), Error> {
             digits.push(ch);
         }
     }
-    while digits.len() > 1 && digits.ends_with('0') {
-        digits.pop();
-    }
 
     let digit_count = i32::try_from(digits.len()).map_err(|_| Error::PredicateNotJsonObject)?;
     let point = exp + 1;
