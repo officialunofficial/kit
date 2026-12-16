@@ -1,6 +1,6 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-15 (Tue): main CI green except scheduled Mutation sweep (kit-attest jcs.rs dead trim, kit-keystore link error mapping) -> PR 372. 365 rebased onto main and pushed, awaiting CI. 363 conflicts and overlaps Dependabot 367/370; left for Monday bundle. 'writing' check fails on Dependabot PRs 367/370 (not diagnosed). Commonware v2026.11.0 still latest per last check (Mondays only).",
+  "last_findings": "2026-12-16 (Wed): main CI green (Mutation sweep failure of 12-15 is fixed by PR 372). PRs 372 and 365 are green and clean at their heads; gh pr merge returned the GraphQL 403, so a person must merge. 363 still conflicts (left for Monday bundle with 367/370). 359 clean. Commonware unchanged (Mondays only).",
   "lessons": [
     "Run cargo fmt from rust/, not the repo root; the root has no workspace and fails silently in a chained command. Per-crate clippy without features finds dead code that --all-features hides.",
     "cargo semver-checks fails every PR when main carries breaking libkit changes against the released baseline; do not try to fix it per PR, report it.",
