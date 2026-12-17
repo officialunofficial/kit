@@ -974,7 +974,7 @@ pub const TRANSPORT_SERVICE_ISSUE_OBJECT_URL_SPEC: ::connectrpc::Spec = ::connec
 /// [`PreEncoded`](::connectrpc::PreEncoded) — see its `# Streaming
 /// example` doc.
 #[allow(clippy::type_complexity)]
-pub trait TransportService: Send + Sync + 'static {
+pub trait TransportService: ::std::marker::Send + ::std::marker::Sync + 'static {
     /// List readable repository names in a namespace (STC §7.10).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -990,9 +990,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, ListReposRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<ListReposResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                ListReposResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// List refs whose full name starts with `prefix`. Returned names have
     /// `prefix` stripped, per SPEC-REFS §4. An empty prefix lists every ref.
     ///
@@ -1009,9 +1011,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, ListRefsRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<ListRefsResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                ListRefsResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Read a ref's current value. `exists = false` if absent.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1027,9 +1031,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, ReadRefRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<ReadRefResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                ReadRefResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// CAS ref write. Connect code `failed_precondition` on a CAS mismatch
     /// (`MISSING` on an existing ref, or `MATCH` on a different current
     /// value); `invalid_argument` on `REF_EXPECTATION_UNSPECIFIED`. See
@@ -1050,9 +1056,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, UpdateRefRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<UpdateRefResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                UpdateRefResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Atomically advance a branch's head ref and packmap ref together,
     /// each under its own CAS precondition. See SPEC-TRANSPORT-CONNECT §4.
     ///
@@ -1069,9 +1077,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, AdvanceRefsRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<AdvanceRefsResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                AdvanceRefsResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// HEAD-check a pack by digest.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1087,9 +1097,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, PackExistsRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<PackExistsResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                PackExistsResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Client-streaming pack upload. The first message on the stream MUST be
     /// `header`; every subsequent message MUST be `chunk`, in ascending
     /// contiguous `offset` order, ending with a `chunk.last = true` message.
@@ -1110,9 +1122,11 @@ pub trait TransportService: Send + Sync + 'static {
         requests: ::connectrpc::InboundStream<UploadPackRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<UploadPackResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                UploadPackResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Server-streaming pack download. The first message on the stream MUST
     /// be `header`; every subsequent message MUST be `chunk`, ending with a
     /// `chunk.last = true` message. Connect code `not_found` (raised before
@@ -1131,10 +1145,12 @@ pub trait TransportService: Send + Sync + 'static {
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
             ::connectrpc::ServiceStream<
-                impl ::connectrpc::Encodable<DownloadPackResponse> + Send + use<Self>,
+                impl ::connectrpc::Encodable<
+                    DownloadPackResponse,
+                > + ::std::marker::Send + use<Self>,
             >,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Server-streaming download of a shallow window (SPEC-SHALLOW §8.2). The
     /// stream holds one or more packs, each a `pack` header followed by its
     /// `chunk` messages ending with `chunk.last = true`, then one `boundary`
@@ -1153,10 +1169,12 @@ pub trait TransportService: Send + Sync + 'static {
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
             ::connectrpc::ServiceStream<
-                impl ::connectrpc::Encodable<DownloadWindowResponse> + Send + use<Self>,
+                impl ::connectrpc::Encodable<
+                    DownloadWindowResponse,
+                > + ::std::marker::Send + use<Self>,
             >,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Discover deployment capabilities without authentication (SPEC-TRANSPORT-CONNECT §2.1).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1172,9 +1190,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, GetServerInfoRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<GetServerInfoResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                GetServerInfoResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Fetch a retained writer-view storage receipt.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1190,9 +1210,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, GetReceiptRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<GetReceiptResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                GetReceiptResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Reserve an upload for a ref (SPEC-TRANSPORT-CONNECT §7.6).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1208,9 +1230,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, BeginUploadRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<BeginUploadResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                BeginUploadResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Stream one ticketed upload part (SPEC-TRANSPORT-CONNECT §7.6).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1225,9 +1249,11 @@ pub trait TransportService: Send + Sync + 'static {
         requests: ::connectrpc::InboundStream<UploadPartRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<UploadPartResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                UploadPartResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Complete a multipart upload using its receipts (SPEC-TRANSPORT-CONNECT §7.6).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1243,9 +1269,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, CompleteUploadRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<CompleteUploadResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                CompleteUploadResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Namespace grant epoch RPCs (SPEC-WRITE-GRANTS §5.3).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1261,9 +1289,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, GetGrantEpochRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<GetGrantEpochResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                GetGrantEpochResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Handle the SetGrantEpoch RPC.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1279,9 +1309,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, SetGrantEpochRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<SetGrantEpochResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                SetGrantEpochResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Outside auth-v2; the setter verifies a deployment-authority statement.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1299,9 +1331,9 @@ pub trait TransportService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 GetAuthorityGenerationResponse,
-            > + Send + use<'a, Self>,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Handle the SetAuthorityGeneration RPC.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1319,9 +1351,9 @@ pub trait TransportService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 SetAuthorityGenerationResponse,
-            > + Send + use<'a, Self>,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Repository visibility and URL tokens (SPEC-WRITE-GRANTS §9.1, §9.4).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1339,9 +1371,9 @@ pub trait TransportService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 SetRepoVisibilityResponse,
-            > + Send + use<'a, Self>,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
     /// Handle the IssueObjectUrl RPC.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1357,9 +1389,11 @@ pub trait TransportService: Send + Sync + 'static {
         request: ::connectrpc::ServiceRequest<'_, IssueObjectUrlRequest>,
     ) -> impl ::std::future::Future<
         Output = ::connectrpc::ServiceResult<
-            impl ::connectrpc::Encodable<IssueObjectUrlResponse> + Send + use<'a, Self>,
+            impl ::connectrpc::Encodable<
+                IssueObjectUrlResponse,
+            > + ::std::marker::Send + use<'a, Self>,
         >,
-    > + Send;
+    > + ::std::marker::Send;
 }
 /// Extension trait for registering a service implementation with a Router.
 ///
@@ -1921,7 +1955,7 @@ impl<T: TransportService> TransportServiceServer<T> {
         Self { inner }
     }
 }
-impl<T> Clone for TransportServiceServer<T> {
+impl<T> ::std::clone::Clone for TransportServiceServer<T> {
     fn clone(&self) -> Self {
         Self {
             inner: ::std::sync::Arc::clone(&self.inner),
@@ -1933,130 +1967,130 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
     fn lookup(
         &self,
         path: &str,
-    ) -> Option<::connectrpc::dispatcher::codegen::MethodDescriptor> {
+    ) -> ::std::option::Option<::connectrpc::dispatcher::codegen::MethodDescriptor> {
         let method = path.strip_prefix("kit.transport.v1.TransportService/")?;
         match method {
             "ListRepos" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_LIST_REPOS_SPEC),
                 )
             }
             "ListRefs" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_LIST_REFS_SPEC),
                 )
             }
             "ReadRef" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_READ_REF_SPEC),
                 )
             }
             "UpdateRef" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_UPDATE_REF_SPEC),
                 )
             }
             "AdvanceRefs" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_ADVANCE_REFS_SPEC),
                 )
             }
             "PackExists" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_PACK_EXISTS_SPEC),
                 )
             }
             "UploadPack" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::client_streaming()
                         .with_spec(TRANSPORT_SERVICE_UPLOAD_PACK_SPEC),
                 )
             }
             "DownloadPack" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::server_streaming()
                         .with_spec(TRANSPORT_SERVICE_DOWNLOAD_PACK_SPEC),
                 )
             }
             "DownloadWindow" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::server_streaming()
                         .with_spec(TRANSPORT_SERVICE_DOWNLOAD_WINDOW_SPEC),
                 )
             }
             "GetServerInfo" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_GET_SERVER_INFO_SPEC),
                 )
             }
             "GetReceipt" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_GET_RECEIPT_SPEC),
                 )
             }
             "BeginUpload" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_BEGIN_UPLOAD_SPEC),
                 )
             }
             "UploadPart" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::client_streaming()
                         .with_spec(TRANSPORT_SERVICE_UPLOAD_PART_SPEC),
                 )
             }
             "CompleteUpload" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_COMPLETE_UPLOAD_SPEC),
                 )
             }
             "GetGrantEpoch" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_GET_GRANT_EPOCH_SPEC),
                 )
             }
             "SetGrantEpoch" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_SET_GRANT_EPOCH_SPEC),
                 )
             }
             "GetAuthorityGeneration" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_GET_AUTHORITY_GENERATION_SPEC),
                 )
             }
             "SetAuthorityGeneration" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_SET_AUTHORITY_GENERATION_SPEC),
                 )
             }
             "SetRepoVisibility" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_SET_REPO_VISIBILITY_SPEC),
                 )
             }
             "IssueObjectUrl" => {
-                Some(
+                ::std::option::Option::Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(TRANSPORT_SERVICE_ISSUE_OBJECT_URL_SPEC),
                 )
             }
-            _ => None,
+            _ => ::std::option::Option::None,
         }
     }
     fn call_unary(
@@ -2066,14 +2100,15 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
         request: ::connectrpc::Payload,
         format: ::connectrpc::CodecFormat,
     ) -> ::connectrpc::dispatcher::codegen::UnaryResult {
-        let Some(method) = path.strip_prefix("kit.transport.v1.TransportService/") else {
+        let ::std::option::Option::Some(method) = path
+            .strip_prefix("kit.transport.v1.TransportService/") else {
             return ::connectrpc::dispatcher::codegen::unimplemented_unary(path);
         };
         let _ = (&ctx, &request, &format);
         match method {
             "ListRepos" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         ListReposRequest,
                     >(request.encoded()?, format)?;
@@ -2089,7 +2124,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "ListRefs" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         ListRefsRequest,
                     >(request.encoded()?, format)?;
@@ -2105,7 +2140,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "ReadRef" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         ReadRefRequest,
                     >(request.encoded()?, format)?;
@@ -2121,7 +2156,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "UpdateRef" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         UpdateRefRequest,
                     >(request.encoded()?, format)?;
@@ -2137,7 +2172,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "AdvanceRefs" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         AdvanceRefsRequest,
                     >(request.encoded()?, format)?;
@@ -2155,7 +2190,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "PackExists" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         PackExistsRequest,
                     >(request.encoded()?, format)?;
@@ -2171,7 +2206,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "GetServerInfo" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         GetServerInfoRequest,
                     >(request.encoded()?, format)?;
@@ -2189,7 +2224,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "GetReceipt" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         GetReceiptRequest,
                     >(request.encoded()?, format)?;
@@ -2205,7 +2240,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "BeginUpload" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         BeginUploadRequest,
                     >(request.encoded()?, format)?;
@@ -2223,7 +2258,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "CompleteUpload" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         CompleteUploadRequest,
                     >(request.encoded()?, format)?;
@@ -2241,7 +2276,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "GetGrantEpoch" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         GetGrantEpochRequest,
                     >(request.encoded()?, format)?;
@@ -2259,7 +2294,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "SetGrantEpoch" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         SetGrantEpochRequest,
                     >(request.encoded()?, format)?;
@@ -2277,7 +2312,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "GetAuthorityGeneration" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         GetAuthorityGenerationRequest,
                     >(request.encoded()?, format)?;
@@ -2295,7 +2330,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "SetAuthorityGeneration" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         SetAuthorityGenerationRequest,
                     >(request.encoded()?, format)?;
@@ -2313,7 +2348,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "SetRepoVisibility" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         SetRepoVisibilityRequest,
                     >(request.encoded()?, format)?;
@@ -2331,7 +2366,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "IssueObjectUrl" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         IssueObjectUrlRequest,
                     >(request.encoded()?, format)?;
@@ -2357,14 +2392,15 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
         request: ::buffa::bytes::Bytes,
         format: ::connectrpc::CodecFormat,
     ) -> ::connectrpc::dispatcher::codegen::StreamingResult {
-        let Some(method) = path.strip_prefix("kit.transport.v1.TransportService/") else {
+        let ::std::option::Option::Some(method) = path
+            .strip_prefix("kit.transport.v1.TransportService/") else {
             return ::connectrpc::dispatcher::codegen::unimplemented_streaming(path);
         };
         let _ = (&ctx, &request, &format);
         match method {
             "DownloadPack" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         DownloadPackRequest,
                     >(request, format)?;
@@ -2376,7 +2412,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
                         DownloadPackRequest,
                     >::from_parts(&req, &body);
                     let resp = svc.download_pack(ctx, req).await?;
-                    Ok(
+                    ::std::result::Result::Ok(
                         resp
                             .map_body(|s| ::connectrpc::dispatcher::codegen::encode_response_stream::<
                                 DownloadPackResponse,
@@ -2388,7 +2424,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "DownloadWindow" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
                         DownloadWindowRequest,
                     >(request, format)?;
@@ -2400,7 +2436,7 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
                         DownloadWindowRequest,
                     >::from_parts(&req, &body);
                     let resp = svc.download_window(ctx, req).await?;
-                    Ok(
+                    ::std::result::Result::Ok(
                         resp
                             .map_body(|s| ::connectrpc::dispatcher::codegen::encode_response_stream::<
                                 DownloadWindowResponse,
@@ -2420,17 +2456,18 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
         requests: ::connectrpc::dispatcher::codegen::RequestStream,
         format: ::connectrpc::CodecFormat,
     ) -> ::connectrpc::dispatcher::codegen::UnaryResult {
-        let Some(method) = path.strip_prefix("kit.transport.v1.TransportService/") else {
+        let ::std::option::Option::Some(method) = path
+            .strip_prefix("kit.transport.v1.TransportService/") else {
             return ::connectrpc::dispatcher::codegen::unimplemented_unary(path);
         };
         let _ = (&ctx, &requests, &format);
         match method {
             "UploadPack" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
-                    let req_stream = ::connectrpc::dispatcher::codegen::decode_message_request_stream::<
+                ::std::boxed::Box::pin(async move {
+                    let req_stream = ::connectrpc::dispatcher::codegen::decode_request_stream::<
                         UploadPackRequest,
-                    >(requests, format, ctx.decode_options().clone());
+                    >(requests, format, &ctx);
                     svc.upload_pack(ctx, req_stream)
                         .await?
                         .encode::<UploadPackResponse>(format)
@@ -2438,10 +2475,10 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
             }
             "UploadPart" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
-                Box::pin(async move {
-                    let req_stream = ::connectrpc::dispatcher::codegen::decode_message_request_stream::<
+                ::std::boxed::Box::pin(async move {
+                    let req_stream = ::connectrpc::dispatcher::codegen::decode_request_stream::<
                         UploadPartRequest,
-                    >(requests, format, ctx.decode_options().clone());
+                    >(requests, format, &ctx);
                     svc.upload_part(ctx, req_stream)
                         .await?
                         .encode::<UploadPartResponse>(format)
@@ -2457,7 +2494,8 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
         requests: ::connectrpc::dispatcher::codegen::RequestStream,
         format: ::connectrpc::CodecFormat,
     ) -> ::connectrpc::dispatcher::codegen::StreamingResult {
-        let Some(method) = path.strip_prefix("kit.transport.v1.TransportService/") else {
+        let ::std::option::Option::Some(method) = path
+            .strip_prefix("kit.transport.v1.TransportService/") else {
             return ::connectrpc::dispatcher::codegen::unimplemented_streaming(path);
         };
         let _ = (&ctx, &requests, &format);
@@ -2468,10 +2506,14 @@ impl<T: TransportService> ::connectrpc::Dispatcher for TransportServiceServer<T>
 }
 /// Client for this service.
 ///
-/// Generic over `T: ClientTransport`. For **gRPC** (HTTP/2), use
-/// `Http2Connection` — it has honest `poll_ready` and composes with
-/// `tower::balance` for multi-connection load balancing. For **Connect
-/// over HTTP/1.1** (or unknown protocol), use `HttpClient`.
+/// Generic over `T: ClientTransport` whose response body error type
+/// converts into `Box<dyn std::error::Error + Send + Sync>` (both built-in
+/// transports qualify; a function generic over this client must repeat that
+/// bound as `<T::ResponseBody as connectrpc::http_body::Body>::Error:
+/// Into<Box<dyn std::error::Error + Send + Sync>>`). For
+/// **gRPC** (HTTP/2), use `Http2Connection` — it has honest `poll_ready`
+/// and composes with `tower::balance` for multi-connection load balancing.
+/// For **Connect over HTTP/1.1** (or unknown protocol), use `HttpClient`.
 ///
 /// # Example (gRPC / HTTP/2)
 ///
@@ -2531,7 +2573,11 @@ pub struct TransportServiceClient<T> {
 impl<T> TransportServiceClient<T>
 where
     T: ::connectrpc::client::ClientTransport,
-    <T::ResponseBody as ::connectrpc::http_body::Body>::Error: ::std::fmt::Display,
+    <T::ResponseBody as ::connectrpc::http_body::Body>::Error: ::std::convert::Into<
+        ::std::boxed::Box<
+            dyn ::std::error::Error + ::std::marker::Send + ::std::marker::Sync,
+        >,
+    >,
 {
     /// Create a new client with the given transport and configuration.
     pub fn new(transport: T, config: ::connectrpc::client::ClientConfig) -> Self {
@@ -2549,7 +2595,7 @@ where
     pub async fn list_repos(
         &self,
         request: ListReposRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::ListReposResponseView<'static>>,
         >,
@@ -2566,7 +2612,7 @@ where
         &self,
         request: ListReposRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::ListReposResponseView<'static>>,
         >,
@@ -2586,7 +2632,7 @@ where
     pub async fn list_refs(
         &self,
         request: ListRefsRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::ListRefsResponseView<'static>>,
         >,
@@ -2603,7 +2649,7 @@ where
         &self,
         request: ListRefsRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::ListRefsResponseView<'static>>,
         >,
@@ -2623,7 +2669,7 @@ where
     pub async fn read_ref(
         &self,
         request: ReadRefRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::ReadRefResponseView<'static>>,
         >,
@@ -2637,7 +2683,7 @@ where
         &self,
         request: ReadRefRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::ReadRefResponseView<'static>>,
         >,
@@ -2657,7 +2703,7 @@ where
     pub async fn update_ref(
         &self,
         request: UpdateRefRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::UpdateRefResponseView<'static>>,
         >,
@@ -2674,7 +2720,7 @@ where
         &self,
         request: UpdateRefRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::UpdateRefResponseView<'static>>,
         >,
@@ -2694,7 +2740,7 @@ where
     pub async fn advance_refs(
         &self,
         request: AdvanceRefsRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::AdvanceRefsResponseView<'static>>,
         >,
@@ -2711,7 +2757,7 @@ where
         &self,
         request: AdvanceRefsRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::AdvanceRefsResponseView<'static>>,
         >,
@@ -2731,7 +2777,7 @@ where
     pub async fn pack_exists(
         &self,
         request: PackExistsRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::PackExistsResponseView<'static>>,
         >,
@@ -2748,7 +2794,7 @@ where
         &self,
         request: PackExistsRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::PackExistsResponseView<'static>>,
         >,
@@ -2781,7 +2827,7 @@ where
     pub async fn upload_pack(
         &self,
         requests: impl ::connectrpc::client::ClientRequestStream<UploadPackRequest>,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::UploadPackResponseView<'static>>,
         >,
@@ -2811,7 +2857,7 @@ where
         &self,
         requests: impl ::connectrpc::client::ClientRequestStream<UploadPackRequest>,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::UploadPackResponseView<'static>>,
         >,
@@ -2831,7 +2877,7 @@ where
     pub async fn download_pack(
         &self,
         request: DownloadPackRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::ServerStream<
             T::ResponseBody,
             __buffa::view::DownloadPackResponseView<'static>,
@@ -2849,7 +2895,7 @@ where
         &self,
         request: DownloadPackRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::ServerStream<
             T::ResponseBody,
             __buffa::view::DownloadPackResponseView<'static>,
@@ -2870,7 +2916,7 @@ where
     pub async fn download_window(
         &self,
         request: DownloadWindowRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::ServerStream<
             T::ResponseBody,
             __buffa::view::DownloadWindowResponseView<'static>,
@@ -2888,7 +2934,7 @@ where
         &self,
         request: DownloadWindowRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::ServerStream<
             T::ResponseBody,
             __buffa::view::DownloadWindowResponseView<'static>,
@@ -2909,7 +2955,7 @@ where
     pub async fn get_server_info(
         &self,
         request: GetServerInfoRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::GetServerInfoResponseView<'static>>,
         >,
@@ -2926,7 +2972,7 @@ where
         &self,
         request: GetServerInfoRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::GetServerInfoResponseView<'static>>,
         >,
@@ -2946,7 +2992,7 @@ where
     pub async fn get_receipt(
         &self,
         request: GetReceiptRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::GetReceiptResponseView<'static>>,
         >,
@@ -2963,7 +3009,7 @@ where
         &self,
         request: GetReceiptRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::GetReceiptResponseView<'static>>,
         >,
@@ -2983,7 +3029,7 @@ where
     pub async fn begin_upload(
         &self,
         request: BeginUploadRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::BeginUploadResponseView<'static>>,
         >,
@@ -3000,7 +3046,7 @@ where
         &self,
         request: BeginUploadRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::BeginUploadResponseView<'static>>,
         >,
@@ -3033,7 +3079,7 @@ where
     pub async fn upload_part(
         &self,
         requests: impl ::connectrpc::client::ClientRequestStream<UploadPartRequest>,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::UploadPartResponseView<'static>>,
         >,
@@ -3063,7 +3109,7 @@ where
         &self,
         requests: impl ::connectrpc::client::ClientRequestStream<UploadPartRequest>,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::UploadPartResponseView<'static>>,
         >,
@@ -3083,7 +3129,7 @@ where
     pub async fn complete_upload(
         &self,
         request: CompleteUploadRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::CompleteUploadResponseView<'static>>,
         >,
@@ -3100,7 +3146,7 @@ where
         &self,
         request: CompleteUploadRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::CompleteUploadResponseView<'static>>,
         >,
@@ -3120,7 +3166,7 @@ where
     pub async fn get_grant_epoch(
         &self,
         request: GetGrantEpochRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::GetGrantEpochResponseView<'static>>,
         >,
@@ -3137,7 +3183,7 @@ where
         &self,
         request: GetGrantEpochRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::GetGrantEpochResponseView<'static>>,
         >,
@@ -3157,7 +3203,7 @@ where
     pub async fn set_grant_epoch(
         &self,
         request: SetGrantEpochRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::SetGrantEpochResponseView<'static>>,
         >,
@@ -3174,7 +3220,7 @@ where
         &self,
         request: SetGrantEpochRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::SetGrantEpochResponseView<'static>>,
         >,
@@ -3194,7 +3240,7 @@ where
     pub async fn get_authority_generation(
         &self,
         request: GetAuthorityGenerationRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<
                 __buffa::view::GetAuthorityGenerationResponseView<'static>,
@@ -3213,7 +3259,7 @@ where
         &self,
         request: GetAuthorityGenerationRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<
                 __buffa::view::GetAuthorityGenerationResponseView<'static>,
@@ -3235,7 +3281,7 @@ where
     pub async fn set_authority_generation(
         &self,
         request: SetAuthorityGenerationRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<
                 __buffa::view::SetAuthorityGenerationResponseView<'static>,
@@ -3254,7 +3300,7 @@ where
         &self,
         request: SetAuthorityGenerationRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<
                 __buffa::view::SetAuthorityGenerationResponseView<'static>,
@@ -3276,7 +3322,7 @@ where
     pub async fn set_repo_visibility(
         &self,
         request: SetRepoVisibilityRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<
                 __buffa::view::SetRepoVisibilityResponseView<'static>,
@@ -3295,7 +3341,7 @@ where
         &self,
         request: SetRepoVisibilityRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<
                 __buffa::view::SetRepoVisibilityResponseView<'static>,
@@ -3317,7 +3363,7 @@ where
     pub async fn issue_object_url(
         &self,
         request: IssueObjectUrlRequest,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::IssueObjectUrlResponseView<'static>>,
         >,
@@ -3334,7 +3380,7 @@ where
         &self,
         request: IssueObjectUrlRequest,
         options: ::connectrpc::client::CallOptions,
-    ) -> Result<
+    ) -> ::std::result::Result<
         ::connectrpc::client::UnaryResponse<
             ::buffa::view::OwnedView<__buffa::view::IssueObjectUrlResponseView<'static>>,
         >,
