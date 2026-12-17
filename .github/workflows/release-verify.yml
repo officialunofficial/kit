@@ -88,40 +88,31 @@ jobs:
 
   install-script:
     name: install.sh (${{ matrix.image }})
-    # See the limitation note at the top of this file — expected to fail
-    # until the repo is public. Not `continue-on-error` on purpose: a
-    # silently-green "expected failure" is worse than a red job someone
-    # has to notice is stale once the repo goes public.
-    # debian/ubuntu (apt, glibc) + fedora (dnf, glibc) — deliberately no
-    # Alpine leg: kit's release archives are glibc-only
-    # (x86_64/aarch64-unknown-linux-gnu, see release.yml's build matrix),
-    # and neither install.sh nor docs/INSTALL.md claims musl/Alpine
-    # support. Testing it would need an undocumented `gcompat` shim just
-    # to run the downloaded (glibc) binary, which would test a
-    # compatibility path kit doesn't actually support rather than a
-    # real distribution channel.
+    # The Linux archives require glibc 2.39 or newer (docs/INSTALL.md).
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:bookworm-slim", "ubuntu:24.04", "fedora:latest"]
+        image: ["debian:trixie-slim", "ubuntu:24.04", "fedora:latest"]
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     steps:
-      - name: Install curl/ca-certificates (Debian/Ubuntu)
+      # The Cosign installer uses envsubst from gettext.
+      - name: Install prerequisites (Debian/Ubuntu)
         if: startsWith(matrix.image, 'debian') || startsWith(matrix.image, 'ubuntu')
-        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tar
+        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tar gzip gettext-base
 
-      - name: Install curl/ca-certificates (Fedora)
+      - name: Install prerequisites (Fedora)
         if: startsWith(matrix.image, 'fedora')
-        run: dnf install -y curl ca-certificates tar
+        run: dnf install -y curl ca-certificates tar gzip gettext
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # Runs the install.sh AT THIS COMMIT (not curl-piped from the live
-      # kit.storage domain) so this tests the script content actually under
-      # review, matching the "test what's in this tree"
-      # principle used elsewhere in this repo's CI.
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: v2.4.1
+
       - name: Run install.sh
         env:
           KIT_VERSION: "v${{ inputs.version }}"
