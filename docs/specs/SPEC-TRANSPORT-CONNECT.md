@@ -680,8 +680,9 @@ automatically.
 A client implementation must keep the HTTP status of an error
 response, so that it still recognizes a raw 402 that carries no
 Connect detail (informative; an admission implementation requirement). The
-`connectrpc` 0.9 client drops that status when it builds its error
-(`client/mod.rs`, lines 2173&ndash;2255). Without a helper it fails the operation and shows the
+Rust client records a 402 before Connect maps the response to an error.
+It strips any incoming status marker before setting its own.
+Without a helper it fails the operation and shows the
 description and the challenge schemes to the user.
 
 **Admission helper.** A client MAY run a user-configured admission
@@ -2137,7 +2138,7 @@ Explicitly deferred to later work:
 
 The acceptance gate for this document itself is static, not behavioral:
 
-- The proto compiles cleanly through the real `buffa`/`connectrpc-build` codegen path (not just `protoc`) &mdash; verified by generating and compiling the full client and server stub set (`TransportService`, `TransportServiceClient`, every request/response/`oneof` message) against `buffa 0.9.1`/`connectrpc 0.9`/`connectrpc-build 0.9`, using the `include_generated!()` pattern.
+- The proto compiles cleanly through the real `buffa`/`connectrpc-build` codegen path (not just `protoc`) &mdash; verified by generating and compiling the full client and server stub set (`TransportService`, `TransportServiceClient`, every request/response/`oneof` message) against `buffa 0.9.2`/`connectrpc 0.10.0`/`connectrpc-build 0.10.0`, using the `include_generated!()` pattern.
 - Explicit maintainer sign-off on the RPC shapes in this document.
 
 The native client (§7.3) owns its runtime test anchors.

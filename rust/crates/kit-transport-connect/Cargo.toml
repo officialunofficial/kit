@@ -38,12 +38,8 @@ kit-rpc = { version = "=0.12.0", path = "../kit-rpc", features = ["transport"] }
 kit-core = { version = "=0.12.0", path = "../kit-core" }
 
 # ConnectRPC native client: hyper/hyper-util transport + rustls TLS.
-# `UploadPack`/`DownloadPack`'s client-streaming/server-streaming RPCs work
-# natively without a separate opt-in — connectrpc 0.9 dropped the
-# `streaming` cargo feature (and `StreamingCompressionProvider`) entirely;
-# streaming RPCs themselves are unaffected. The client speaks binary
-# protobuf, so `json` stays off.
-connectrpc = { version = "0.9.1", default-features = false, features = [
+# Streaming uses binary protobuf. Leave JSON off.
+connectrpc = { version = "0.10.0", default-features = false, features = [
     "client",
     "client-tls",
     "gzip",
@@ -110,7 +106,7 @@ hex = "0.4.3"
 # `connectrpc::server`/`Router` (the client-side regression gate —
 # SPEC-TRANSPORT-CONNECT's testing decision), so connectrpc's `server`
 # feature is a dev-only feature here.
-connectrpc = { version = "0.9.1", default-features = false, features = [
+connectrpc = { version = "0.10.0", default-features = false, features = [
     "client",
     "client-tls",
     "server",
