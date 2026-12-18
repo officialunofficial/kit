@@ -884,9 +884,9 @@ dependencies = [
 
 [[package]]
 name = "connectrpc"
-version = "0.9.1"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "457cfa540c62e1b0b05db676cc9a9129162ad94d3a3eec6f2d19706c53acae7d"
+checksum = "179d899e8b2aa52194add45e0b7e66d6e47dfd46f56233c37b1b5770876cbf1e"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -920,9 +920,9 @@ dependencies = [
 
 [[package]]
 name = "connectrpc-build"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "603619f92fc55725d971ed9292855cd75f7a2c52ed66c181e0ec531dd7f8dd9b"
+checksum = "029b83b8982dffe347ff15e423636a310a08472b9d2893339625bc76c3663e14"
 dependencies = [
  "anyhow",
  "buffa",
@@ -933,9 +933,9 @@ dependencies = [
 
 [[package]]
 name = "connectrpc-codegen"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "514a7a6fbe705d532ddf490c221db7bd52c5b94fd691cb257a7c18e5646355bb"
+checksum = "9c7c7da717d03412c04410a7ae7df484a0bbb6924bd61ec99ce81057889b06f6"
 dependencies = [
  "anyhow",
  "buffa",
@@ -2173,7 +2173,7 @@ dependencies = [
 
 [[package]]
 name = "kit-attest"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -2196,7 +2196,7 @@ dependencies = [
 
 [[package]]
 name = "kit-benches"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "blake2",
  "criterion",
@@ -2218,7 +2218,7 @@ dependencies = [
 
 [[package]]
 name = "kit-bin"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "assert_cmd",
  "assert_fs",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "kit-client"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.23.1",
  "buffa",
@@ -2292,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "kit-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bao",
  "blake3",
@@ -2321,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "kit-formal-conformance"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "kit-core",
  "kit-transport-file",
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "kit-git-bridge"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "flate2",
  "kit-core",
@@ -2367,7 +2367,7 @@ dependencies = [
 
 [[package]]
 name = "kit-keystore"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "kit-rpc"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "arbitrary",
  "buffa",
@@ -2399,7 +2399,7 @@ dependencies = [
 
 [[package]]
 name = "kit-rpc-codegen"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "buffa-build",
  "connectrpc-build",
@@ -2407,7 +2407,7 @@ dependencies = [
 
 [[package]]
 name = "kit-serve"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "kit-core",
  "kit-rpc",
@@ -2417,7 +2417,7 @@ dependencies = [
 
 [[package]]
 name = "kit-sign-file"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "buffa",
  "kit-attest",
@@ -2429,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "kit-sync"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.23.1",
  "buffa",
@@ -2463,11 +2463,11 @@ dependencies = [
 
 [[package]]
 name = "kit-test-util"
-version = "0.12.0"
+version = "0.13.0"
 
 [[package]]
 name = "kit-transport-connect"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.23.1",
  "buffa",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "kit-transport-file"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "getrandom 0.4.3",
  "kit-core",
@@ -2513,14 +2513,14 @@ dependencies = [
 
 [[package]]
 name = "kit-transport-memory"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "kit-core",
 ]
 
 [[package]]
 name = "kit-transport-s3"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bytes",
  "hex",
@@ -2541,7 +2541,7 @@ dependencies = [
 
 [[package]]
 name = "kit-transport-ssh"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "buffa",
  "kit-core",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "kit-wasm"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bao",
  "base64 0.23.1",
@@ -2597,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "libkit"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
@@ -4273,10 +4273,8 @@ dependencies = [
  "pin-project-lite",
  "sync_wrapper",
  "tokio",
- "tokio-util",
  "tower-layer",
  "tower-service",
- "tracing",
 ]
 
 [[package]]

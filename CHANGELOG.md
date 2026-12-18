@@ -7,6 +7,8 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-17
+
 ### Added
 
 - `kit remote compact [<name>] [<branch>...]` merges the packs of each branch's pack chain on a remote into as few packs as the remote's limits allow, and replaces the chain with one node that lists them (SPEC-TRANSPORT §7.4). A clone then downloads a few packs instead of one per push, and a branch past 4,096 packs re-baselines again. The merged packs hold exactly the objects they replace, keep small edits as deltas, and leave every head where it was. A push that lands during the merge makes it read the chain again. A clone that is behind downloads the merged packs once. Nothing runs the step on its own.
@@ -16,6 +18,14 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `kit init` creates FastCDC v2 repositories; `kit init --chunker fastcdc-v1` creates one that kit 0.12 cuts identically. `kit clone` keeps the chunker of the first chunked file at the cloned HEAD, and picks v2 when it has none. A repository without `.kit/chunker`, which includes every repository made by kit 0.12 and older, keeps FastCDC v1. kit 0.12 and older read v2 repositories, and they ignore the file, so they write v1 files into them; the mixed tree is valid, but the git bridge refuses to export its commits until those files are stored again with v2. A `.kit/chunker` this kit does not know refuses to open.
+- The Rust transport uses ConnectRPC 0.10.0. Custom transports must support conversion of response body errors into a boxed, thread-safe error.
+- Attestation transfers limit temporary storage and cancel pending downloads when a transfer fails.
+
+### Fixed
+
+- `kit+file://` accepts a worktree path and reads its `.kit` store without changing it. Invalid sources fail before Kit creates the destination.
+- `kit keygen` rejects repository-relative output paths outside an initialized repository.
+- `kit attest --predicate-file` canonicalizes JSON objects according to RFC 8785.
 
 ## [0.12.0] - 2026-11-29
 

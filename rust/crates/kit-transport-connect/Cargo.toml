@@ -30,20 +30,16 @@ todo = "deny"
 undocumented_unsafe_blocks = "deny"
 
 [dependencies]
-kit-sync = { version = "=0.12.0", path = "../kit-sync", default-features = false, features = ["connect-native"] }
-kit-client = { version = "=0.12.0", path = "../kit-client", default-features = false }
-kit-rpc = { version = "=0.12.0", path = "../kit-rpc", features = ["transport"] }
+kit-sync = { version = "=0.13.0", path = "../kit-sync", default-features = false, features = ["connect-native"] }
+kit-client = { version = "=0.13.0", path = "../kit-client", default-features = false }
+kit-rpc = { version = "=0.13.0", path = "../kit-rpc", features = ["transport"] }
 # Inter-workspace deps need explicit version + path so `cargo publish`
 # accepts them.
-kit-core = { version = "=0.12.0", path = "../kit-core" }
+kit-core = { version = "=0.13.0", path = "../kit-core" }
 
 # ConnectRPC native client: hyper/hyper-util transport + rustls TLS.
-# `UploadPack`/`DownloadPack`'s client-streaming/server-streaming RPCs work
-# natively without a separate opt-in — connectrpc 0.9 dropped the
-# `streaming` cargo feature (and `StreamingCompressionProvider`) entirely;
-# streaming RPCs themselves are unaffected. The client speaks binary
-# protobuf, so `json` stays off.
-connectrpc = { version = "0.9.1", default-features = false, features = [
+# Streaming uses binary protobuf. Leave JSON off.
+connectrpc = { version = "0.10.0", default-features = false, features = [
     "client",
     "client-tls",
     "gzip",
@@ -94,7 +90,7 @@ rustls = { version = "0.23.46", features = ["ring"] }
 [dev-dependencies]
 kit-test-util = { path = "../kit-test-util" }
 serde_json = "1.0.157"
-kit-transport-memory = { version = "=0.12.0", path = "../kit-transport-memory" }
+kit-transport-memory = { version = "=0.13.0", path = "../kit-transport-memory" }
 # `tests/connect_streaming*.rs`: a loopback server over a file remote, and
 # a full disk injected under the fetch's spool.
 kit-transport-file = { path = "../kit-transport-file" }
@@ -110,7 +106,7 @@ hex = "0.4.3"
 # `connectrpc::server`/`Router` (the client-side regression gate —
 # SPEC-TRANSPORT-CONNECT's testing decision), so connectrpc's `server`
 # feature is a dev-only feature here.
-connectrpc = { version = "0.9.1", default-features = false, features = [
+connectrpc = { version = "0.10.0", default-features = false, features = [
     "client",
     "client-tls",
     "server",

@@ -1,78 +1,40 @@
 name: "Meta: Dependabot auto-merge"
 
-# Merge Dependabot pull requests that are patch or minor bumps, once the
-# `Rust CI gate` check passes. `main` has no required checks, so GitHub's own
-# auto-merge would merge a red pull request at once. This job waits for the
-# gate itself and leaves a pull request open when the gate fails. Major bumps
-# and pull requests from other authors are untouched.
-
+# Either workflow can finish last. Recheck both gates on the same commit.
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: ["CI: Rust", "CI: Gates"]
+    types: [completed]
 
-permissions:
-  contents: write
-  pull-requests: write
-  checks: read
-
-# A newer push to the pull request replaces the job that waits on the old one.
-concurrency:
-  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+permissions: {}
 
 jobs:
   auto-merge:
-    name: Enable auto-merge
+    if: >-
+      github.repository == 'officialunofficial/kit' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    timeout-minutes: 5
+    concurrency: dependabot-merge-${{ github.event.workflow_run.head_sha }}
+    permissions:
+      checks: read
+      pull-requests: read
+      contents: write
     steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+      # workflow_run sets github.sha to the default branch commit. Never
+      # check out the candidate, restore caches or consume run artifacts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # A grouped pull request reports the highest update type in the group,
-      # so a group with any major bump is skipped.
-      - name: Merge patch and minor updates after the Rust CI gate passes
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor'
-        run: |
-          # Poll the gate check of this head commit. The gate runs when the
-          # pull request opens or changes, so it can lag the first poll. A
-          # pull request with a merge conflict gets no gate run: give up on a
-          # missing gate after 10 minutes. Dependabot's rebase starts a new run.
-          missing=0
-          for _ in $(seq 1 330); do
-            result=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?filter=latest&per_page=100" \
-              --jq '[.check_runs[] | select(.name == "Rust CI gate")] | if length == 0 then "missing" elif .[0].status != "completed" then "pending" else .[0].conclusion end')
-            echo "Rust CI gate: $result"
-            case "$result" in
-              success)
-                gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
-                exit 0
-                ;;
-              missing)
-                missing=$((missing + 1))
-                if [ "$missing" -ge 30 ]; then
-                  echo "::warning::Rust CI gate never started, so the pull request stays open."
-                  exit 0
-                fi
-                sleep 20
-                ;;
-              pending)
-                sleep 20
-                ;;
-              *)
-                echo "::warning::Rust CI gate ended with $result, so the pull request stays open."
-                exit 0
-                ;;
-            esac
-          done
-          echo "::error::Rust CI gate did not finish in time."
-          exit 1
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/dependabot-merge.py
+          sparse-checkout-cone-mode: false
+      - name: Merge verified patch and minor updates
+        run: python3 -I -B scripts/dependabot-merge.py
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
