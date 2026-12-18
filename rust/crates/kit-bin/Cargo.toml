@@ -83,7 +83,7 @@ kit-transport-s3 = { version = "=0.13.0", path = "../kit-transport-s3", optional
 # on, with the hyper server. Off by default, so the default `kit-bin`
 # build stays server-free (scripts/check-cli-baseline.sh): tokio is in the
 # default graph only as the Connect and reqwest clients' runtime.
-tokio = { version = "1.54.1", default-features = false, features = [
+tokio = { version = "1.54.2", default-features = false, features = [
     "rt-multi-thread",
     "net",
     "time",
@@ -96,7 +96,7 @@ tokio = { version = "1.54.1", default-features = false, features = [
 # is `kit mcp --http <addr>` (SEP-2567 dropped sessions for 2026-07-28
 # traffic). Off by default so the default `kit-bin` build
 # compiles no MCP HTTP server. See `commands/mcp_v2.rs`.
-rmcp = { version = "3.12.0", default-features = false, features = [
+rmcp = { version = "3.14.0", default-features = false, features = [
     "server",
     "transport-io",
     "transport-streamable-http-server",
@@ -105,15 +105,15 @@ rmcp = { version = "3.12.0", default-features = false, features = [
 # (examples/servers/src/counter_hyper_streamable_http.rs) rather than pulling
 # in axum: `StreamableHttpService` implements `tower::Service` directly, so
 # raw hyper is all the glue this needs.
-hyper = { version = "1.13.0", features = ["server", "http1"], optional = true }
-hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "service"], optional = true }
+hyper = { version = "1.13.1", features = ["server", "http1"], optional = true }
+hyper-util = { version = "0.1.22", features = ["tokio", "server-auto", "service"], optional = true }
 # Constant-time bearer-token comparison for `kit mcp --http` —
 # already resolved transitively (ed25519-dalek pulls it), so this is not a
 # new supply-chain root.
 subtle = { version = "2.6.1", optional = true }
 # HeaderMap/header names for `kit mcp --http`'s bearer-auth wrapper — already resolved
 # transitively (reqwest pulls it), not a new supply-chain root.
-http = { version = "1.5.0", optional = true }
+http = { version = "1.6.0", optional = true }
 # `tower_service::Service` — the trait `kit mcp --http`'s bearer-auth
 # wrapper (`mcp_v2.rs`'s `BearerAuthHttp`) implements around
 # `StreamableHttpService` before handing it to `TowerToHyperService`.
@@ -231,8 +231,8 @@ proptest = "1.12.0"
 # unions dependency features across dependency kinds).
 # The `zstd` feature stays off: it pulls zstd 0.13, which has open advisories.
 connectrpc = { version = "0.10.0", default-features = false, features = ["server", "gzip"] }
-http = "1.5.0"
-tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util"] }
+http = "1.6.0"
+tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util"] }
 # Real TLS proxy for the Connect CLI regression matrix.
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 futures = "0.3.34"
