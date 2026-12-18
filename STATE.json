@@ -1,8 +1,7 @@
 {
   "last_commonware_release": "v2026.11.0",
-  "last_findings": "2026-12-17 (Thu): main CI green except the 12-15 Mutation failure, still fixed only by unmerged PR 372. 372, 365, 359 clean and green, need a person to merge (gh merge blocked). 363 conflicts (Monday bundle with 367/370). Nothing new to change.",
+  "last_findings": "2026-12-18 (Fri): main CI green; 0.13.0 released by a person. Opened PR 377 (replaces failing Dependabot 374; rustls held at 0.23.46, issue 378). Updated branch of 367. 372, 365, 359 still need a person to merge; 363 superseded by main. Release verify dispatch 12-17 failed, person-owned.",
   "lessons": [
-    "Run cargo fmt from rust/, not the repo root; the root has no workspace and fails silently in a chained command. Per-crate clippy without features finds dead code that --all-features hides.",
     "cargo semver-checks fails every PR when main carries breaking libkit changes against the released baseline; do not try to fix it per PR, report it.",
     "A CI leg that passes on Linux and fails on macOS: search the saved full job log (tail_lines 20000 is saved to a file) for 'panicked at' instead of reading the tail; the macOS leg runs only on push or dispatch, so dispatch it on the PR branch via actions_run_trigger.",
     "scripts/check-commit-messages.py rejects tool or model trailers; omit the Co-Authored-By and Claude-Session trailers on kit commits even when the harness asks for them, and run the script on origin/main..HEAD before pushing.",
@@ -21,6 +20,7 @@
     "Commit-message check fails on headers over 72 chars; run scripts/check-commit-messages.py before the first push, not after opening the PR.",
     "When a person is pushing to the open PRs within minutes of the run, they own the main failure too; check PR titles before diagnosing and leave it.",
     "A push to a PR cancels the in-flight run and the gate jobs report failure for the old head; judge only the current head_sha. changed-lines mutants flag renamed lines: add tests for the whole function, avoid equivalent mutants such as < versus <= after an early return.",
-    "gh pr merge and REST merge are blocked here; after a green PR, only a person merges. A scheduled mutation failure on main is read from the failed matrix jobs' logs (grep MISSED); extract untestable branches into a function rather than adding race tests."
+    "gh pr merge and REST merge are blocked here; after a green PR, only a person merges. A scheduled mutation failure on main is read from the failed matrix jobs' logs (grep MISSED); extract untestable branches into a function rather than adding race tests.",
+    "A rustls bump can deprecate the ring provider and fail clippy -D warnings; hold rustls and open an issue. Run cargo test once and keep its summary; piping through sort|head hides the test result lines."
   ]
 }
